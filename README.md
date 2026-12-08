@@ -12,7 +12,7 @@ wezly/
   drzwi_A/               Igor     ESP32 nr 1: węzeł drzwiowy A + root mesh (ESP-IDF)
   B/                     Igor     ESP32 nr 2: węzeł rowerowni B przez mesh (ESP-IDF)
   wizja/                 Kacper   RPi z kamerą: YOLO, strefy miejsc
-  wiata_C/               Błażej   ESP32 + LoRa-E5: węzeł wiaty C (dojdzie po teście na płytce)
+  wiata_C/               Błażej   ESP32-S3 + LoRa-E5: węzeł wiaty C
 brama/
   program/               Błażej   brama.py + odbiornik LoRa (wątek), karty.json
   konfiguracja/          Błażej   Wi-Fi PBL3-IoT, Mosquitto, zapora (+ VPN, most, autostart po testach)
@@ -72,6 +72,6 @@ Na prawdziwej sieci: podłącz się do Wi-Fi `PBL3-IoT` i uruchom `python3 wspol
 |---|---|
 | Sieć PBL3-IoT, broker na bramie, zapora | działa na RPi (PI4-36) |
 | Odbiornik LoRa + brama v2 | działa, przetestowane na prawdziwych modułach LoRa i z symulatorem węzłów |
-| Węzeł LoRa wiaty C (ESP32) | napisany, czeka na płytkę - dojdzie do repo po teście |
+| Węzeł LoRa wiaty C (ESP32) | działa: ESP32 → LoRa → brama → MQTT, walidator same OK |
 | VPN, most MQTT, autostart bramy | przygotowane, dojdą do repo po teście z serwerem |
 | Moduły Igora i Kacpra | szkielety z TODO |
