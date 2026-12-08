@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# wyniki i dzienniki z testów (do raportu trzymamy lokalnie)
+*.csv
+*.log
+
+# ESP-IDF
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+
+# modele i nagrania (duże pliki)
+*.pt
+*.onnx
+*.mp4
+
+# klucze i sekrety
+*.key
+*.pub
+.env
+
+# systemowe
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

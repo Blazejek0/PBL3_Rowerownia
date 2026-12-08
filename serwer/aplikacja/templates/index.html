@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inteligentna rowerownia - panel</title>
+<!--
+  STRONA - Kacper. Dane tylko z API serwera (opis w serwer.py), odświeżanie co 2 s.
+  Pokazać (PODZIAL.md, "zrobione"):
+    1. dla A, B, C: wolne / liczba miejsc, stan drzwi, liczba alarmów z 24 h      <- /api/stan
+    2. lista alarmów (czas, rowerownia, typ, opis) + miniatura zdjęcia, gdy zdjecie=1  <- /api/alarmy, /zdjecie/<id>
+    3. węzły: online/offline (kolor + napis), RSSI, SNR (LoRa), skoki (mesh)       <- /api/wezly
+    4. formularz kart: lista UID + osoba, zapis POST /api/karty
+  "null" w stanie = brak danych -> pokaż "-", nie "null".
+  Czas w API to sekundy Unix: new Date(czas * 1000).toLocaleString("pl-PL").
+  Docelowo zamiast odpytywania co 2 s: WebSocket (Mosquitto listener websockets) - opcjonalnie.
+-->
+<style>
+  body { font-family: system-ui, sans-serif; margin: 24px; background: #f6f7f9; color: #1d2733; }
+  h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 28px; }
+  .karty { display: flex; gap: 16px; flex-wrap: wrap; }
+  .karta { background: #fff; border-radius: 10px; padding: 16px 20px; min-width: 200px; box-shadow: 0 1px 3px #0002; }
+  .duza { font-size: 34px; font-weight: 700; }
+  .online { color: #1a7f37; } .offline { color: #c62828; }
+  table { border-collapse: collapse; background: #fff; width: 100%; }
+  td, th { padding: 6px 10px; border-bottom: 1px solid #e3e6ea; text-align: left; font-size: 14px; }
+  img.mini { height: 60px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>Inteligentna rowerownia</h1>
+
+<h2>Rowerownie</h2>
+<div class="karty" id="rowerownie"></div>
+
+<h2>Alarmy</h2>
+<table><thead><tr><th>Czas</th><th>Rowerownia</th><th>Typ</th><th>Opis</th><th>Zdjęcie</th></tr></thead>
+<tbody id="alarmy"></tbody></table>
+
+<h2>Węzły</h2>
+<table><thead><tr><th>Węzeł</th><th>Stan</th><th>RSSI</th><th>SNR</th><th>Skoki</th></tr></thead>
+<tbody id="wezly"></tbody></table>
+
+<h2>Karty uprawnione</h2>
+<div id="karty"><!-- TODO: formularz --></div>
+
+<script>
+const pobierz = async (url) => (await fetch(url)).json();
+const czas = (s) => s ? new Date(s * 1000).toLocaleString("pl-PL") : "-";
+
+function rysujRowerownie(stan) {
+  // TODO: dla każdej rowerowni z obiektu stan ({"A": {...}, ...}) karta .karta:
+  //       nazwa, .duza "wolne / liczba", drzwi, alarmy_24h
+}
+
+function rysujAlarmy(alarmy) {
+  // TODO: wiersze tabeli; zdjecie=1 -> <img class="mini" src="/zdjecie/ID"> (klik = pełny rozmiar)
+}
+
+function rysujWezly(wezly) {
+  // TODO: wiersze z klasą .online / .offline
+}
+
+async function odswiez() {
+  try {
+    rysujRowerownie(await pobierz("/api/stan"));
+    rysujAlarmy(await pobierz("/api/alarmy"));
+    rysujWezly(await pobierz("/api/wezly"));
+  } catch (e) { console.log("Brak połączenia z serwerem", e); }
+}
+odswiez();
+setInterval(odswiez, 2000);
+// TODO: karty - GET /api/karty przy starcie, zapis: fetch("/api/karty", {method:"POST", body: JSON.stringify(obiekt)})
+</script>
+</body>
+</html>

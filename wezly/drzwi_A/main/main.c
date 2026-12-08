@@ -1,0 +1,371 @@
+// =====================================================================
+//  ESP32 nr 1: WĘZEŁ DRZWIOWY ROWERNI A + ROOT SIECI ESP-WIFI-MESH - Igor
+//  (zgodnie z raportem: Tabela 16 i rozdz. 4.2 - ESP-WIFI-MESH, rozdz. 13.4 - zadania FreeRTOS)
+//  ESP-IDF 5.x, ESP32-S3. Sprzęt: RC522 (SPI), kontaktron MC-38, moduł przekaźnika (zwora lub LED).
+//
+//  WYJŚCIE MQTT (KONTRAKT.md rozdz. 4) - funkcje wyslij_* są GOTOWE:
+//    rowerownia/A/rfid/odczyt               {"wezel":"A-drzwi-01","karta":"04A1B2C3"}                QoS1
+//    rowerownia/A/drzwi/stan                {"wezel":"A-drzwi-01","stan":"otwarte"}                   QoS1
+//    rowerownia/A/wezel/A-drzwi-01/status   {"stan":"online","rssi":-61,"skoki":0,"czas_pracy_s":..}  QoS1 retained
+//                                           Last Will {"stan":"offline"}
+//    rowerownia/B/...                       wiadomości z węzła B przekazane z mesh (KONTRAKT.md rozdz. 6)
+//    rowerownia/B/wezel/B-wezel-01/status   {"stan":"offline"} gdy węzeł B milczy > 3 min
+//  WEJŚCIE MQTT:
+//    rowerownia/A/rfid/decyzja              -> na_decyzje()  (węzeł sam niczego nie odsyła)
+//
+//  Zadania FreeRTOS (raport 13.4): RFID (zdarzenia biblioteki rc522), sieć/MQTT (esp-mqtt),
+//  odbiór z mesh (zadanie_mesh_rx), kontaktron (przerwanie -> kolejka -> zadanie_drzwi),
+//  wiadomości kontrolne (zadanie_status).
+//
+//  GOTOWE: mesh, MQTT, formaty wiadomości, przekazywanie z mesh, przerwanie kontaktronu.
+//  TODO:   oznaczone niżej - logika drzwi, RFID, przekaźnik, status, pilnowanie węzła B.
+//  Test:   udawaj_brame.py + sprawdz_kontrakt.py na brokerze bramy (192.168.50.1).
+// =====================================================================
+#include <stdio.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "esp_log.h"
+#include "esp_wifi.h"
+#include "esp_event.h"
+#include "esp_netif.h"
+#include "esp_mesh.h"
+#include "esp_timer.h"
+#include "nvs_flash.h"
+#include "mqtt_client.h"
+#include "cJSON.h"
+#include "driver/gpio.h"
+#include "rc522.h"
+#include "driver/rc522_spi.h"
+#include "rc522_picc.h"
+#include "config.h"
+
+#pragma GCC diagnostic ignored "-Wunused-function"   // funkcje GOTOWE używane dopiero w TODO
+
+static const char *TAG = ID_DRZWI_A;
+
+// ---------------- PINY (ESP32-S3) - dopasuj do płytki ----------------
+#define PIN_RC522_MISO   13
+#define PIN_RC522_MOSI   11
+#define PIN_RC522_SCLK   12
+#define PIN_RC522_SDA    10
+#define PIN_RC522_RST    9
+#define PIN_DRZWI        4     // kontaktron MC-38 - GND, pull-up: magnes przy czujniku = LOW = zamknięte
+#define PIN_PRZEKAZNIK   5     // sprawdź, czy moduł załącza się stanem HIGH czy LOW
+#define CZAS_ZWORY_MS    5000
+
+static esp_netif_t *netif_sta;
+static esp_mqtt_client_handle_t mqtt;
+static volatile bool mqtt_ok = false;
+static QueueHandle_t kolejka_drzwi;
+static volatile int64_t ostatnio_wezel_b_ms = 0;
+static volatile bool wezel_b_online = false;
+
+static int64_t teraz_ms(void) { return esp_timer_get_time() / 1000; }
+
+// =====================================================================  GOTOWE - format kontraktu
+static void publikuj(const char *temat, const char *json, int qos, int retain)
+{
+    if (!mqtt_ok) { ESP_LOGW(TAG, "brak MQTT, pomijam %s", temat); return; }
+    esp_mqtt_client_publish(mqtt, temat, json, 0, qos, retain);
+    ESP_LOGI(TAG, "-> %s %s", temat, json);
+}
+
+static void wyslij_odczyt(const char *uid)
+{
+    char b[96];
+    snprintf(b, sizeof(b), "{\"wezel\":\"%s\",\"karta\":\"%s\"}", ID_DRZWI_A, uid);
+    publikuj(T_A_ODCZYT, b, 1, 0);
+}
+
+static void wyslij_drzwi(int otwarte)
+{
+    char b[96];
+    snprintf(b, sizeof(b), "{\"wezel\":\"%s\",\"stan\":\"%s\"}", ID_DRZWI_A, otwarte ? "otwarte" : "zamkniete");
+    publikuj(T_A_DRZWI, b, 1, 0);
+}
+
+static void wyslij_status(void)
+{
+    wifi_ap_record_t ap;
+    int rssi = (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.rssi : 0;
+    char b[128];
+    snprintf(b, sizeof(b), "{\"stan\":\"online\",\"rssi\":%d,\"skoki\":0,\"czas_pracy_s\":%lld}",
+             rssi, (long long)(teraz_ms() / 1000));
+    publikuj(T_A_STATUS_DRZWI, b, 1, 1);
+}
+
+static void wyslij_wezel_b_offline(void)
+{
+    publikuj(T_B_STATUS_WEZEL, "{\"stan\":\"offline\"}", 1, 1);
+}
+
+// Tematy, które węzły mesh mogą publikować - inne odrzucamy (ochrona kontraktu)
+static bool dozwolony_temat(const char *t)
+{
+    return strcmp(t, "drzwi/stan") == 0 || strcmp(t, "wezel/" ID_WEZEL_B "/status") == 0;
+}
+
+// Wiadomość z mesh {"t":"drzwi/stan","d":{...}} -> publikacja rowerownia/B/<t> z treścią d
+static void przekaz_z_mesh(const char *msg)
+{
+    cJSON *doc = cJSON_Parse(msg);
+    cJSON *t = doc ? cJSON_GetObjectItem(doc, "t") : NULL;
+    cJSON *d = doc ? cJSON_GetObjectItem(doc, "d") : NULL;
+    if (!cJSON_IsString(t) || !cJSON_IsObject(d) || !dozwolony_temat(t->valuestring)) {
+        ESP_LOGW(TAG, "mesh: wiadomość spoza kontraktu: %s", msg);
+    } else {
+        char temat[96];
+        snprintf(temat, sizeof(temat), "%s%s", T_B_PREFIKS, t->valuestring);
+        char *dj = cJSON_PrintUnformatted(d);
+        publikuj(temat, dj, 1, strncmp(t->valuestring, "wezel/", 6) == 0);
+        cJSON_free(dj);
+    }
+    cJSON_Delete(doc);
+}
+
+// =====================================================================  TODO - logika węzła
+static void zwora(bool otworz)
+{
+    // TODO: gpio_set_level(PIN_PRZEKAZNIK, ...) - uwaga na moduły aktywne stanem LOW
+}
+
+static void led(uint8_t r, uint8_t g, uint8_t b)
+{
+    // TODO (opcjonalnie): wbudowana RGB w ESP32-S3 to WS2812 - komponent espressif/led_strip,
+    // albo dwie zwykłe diody na GPIO. Kolory jak w demo: żółty = czekam, zielony = otwórz,
+    // czerwony = odmowa, fioletowy = brak decyzji w DECYZJA_TIMEOUT_MS.
+}
+
+static void na_decyzje(const char *json)
+{
+    // TODO: (cJSON_Parse) karta == ostatnio wysłana? inaczej zignoruj.
+    //       "otworz" -> zwora(true), led zielony, wyłącz po CZAS_ZWORY_MS (esp_timer one-shot albo w zadaniu)
+    //       "odmowa" -> led czerwony na 3 s
+    ESP_LOGI(TAG, "decyzja: %s", json);
+}
+
+static void na_karte(const char *uid)
+{
+    // TODO: ta sama karta nie częściej niż co KARTA_POWTORKA_MS -> wyslij_odczyt(uid), led żółty,
+    //       zapamiętaj czas -> brak decyzji w DECYZJA_TIMEOUT_MS = led fioletowy
+    ESP_LOGI(TAG, "karta %s", uid);
+}
+
+static void zadanie_drzwi(void *arg)
+{
+    // Przerwanie wkłada do kolejki numer pinu przy każdej zmianie (GOTOWE niżej).
+    // TODO: po zdarzeniu odczekaj DREBANIE_MS, odczytaj gpio_get_level(PIN_DRZWI) (1 = otwarte),
+    //       jeśli inny niż poprzedni -> wyslij_drzwi(). Pierwszy stan po starcie też wyślij
+    //       (po połączeniu z MQTT).
+    uint32_t pin;
+    while (1) {
+        if (xQueueReceive(kolejka_drzwi, &pin, portMAX_DELAY)) {
+            // TODO
+        }
+    }
+}
+
+static void zadanie_status(void *arg)
+{
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        // TODO 1: co STATUS_CO_MS -> wyslij_status()
+        // TODO 2: wezel_b_online && teraz_ms() - ostatnio_wezel_b_ms > 180000
+        //         -> wyslij_wezel_b_offline(), wezel_b_online = false
+    }
+}
+
+// =====================================================================  GOTOWE - kontaktron (przerwanie)
+static void IRAM_ATTR przerwanie_drzwi(void *arg)
+{
+    uint32_t pin = (uint32_t)arg;
+    xQueueSendFromISR(kolejka_drzwi, &pin, NULL);
+}
+
+static void start_kontaktron(void)
+{
+    kolejka_drzwi = xQueueCreate(10, sizeof(uint32_t));
+    gpio_config_t io = {.pin_bit_mask = 1ULL << PIN_DRZWI, .mode = GPIO_MODE_INPUT,
+                        .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_ANYEDGE};
+    gpio_config(&io);
+    gpio_install_isr_service(0);
+    gpio_isr_handler_add(PIN_DRZWI, przerwanie_drzwi, (void *)PIN_DRZWI);
+    gpio_config_t wy = {.pin_bit_mask = 1ULL << PIN_PRZEKAZNIK, .mode = GPIO_MODE_OUTPUT};
+    gpio_config(&wy);
+    zwora(false);
+    xTaskCreate(zadanie_drzwi, "drzwi", 3072, NULL, 5, NULL);
+}
+
+// =====================================================================  GOTOWE - RFID (biblioteka abobija/rc522)
+static rc522_spi_config_t rc522_cfg = {
+    .host_id = SPI3_HOST,
+    .bus_config = &(spi_bus_config_t){.miso_io_num = PIN_RC522_MISO, .mosi_io_num = PIN_RC522_MOSI,
+                                      .sclk_io_num = PIN_RC522_SCLK},
+    .dev_config = {.spics_io_num = PIN_RC522_SDA},
+    .rst_io_num = PIN_RC522_RST,
+};
+static rc522_driver_handle_t rc522_sterownik;
+static rc522_handle_t rc522_czytnik;
+
+static void na_zdarzenie_rc522(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    rc522_picc_state_changed_event_t *e = (rc522_picc_state_changed_event_t *)data;
+    if (e->picc->state != RC522_PICC_STATE_ACTIVE) return;
+    char uid[2 * RC522_PICC_UID_SIZE_MAX + 1] = "";
+    for (int i = 0; i < e->picc->uid.length; i++) sprintf(uid + 2 * i, "%02X", e->picc->uid.value[i]);   // WIELKIE hex
+    na_karte(uid);
+}
+
+static void start_rfid(void)
+{
+    rc522_spi_create(&rc522_cfg, &rc522_sterownik);
+    rc522_driver_install(rc522_sterownik);
+    rc522_config_t cfg = {.driver = rc522_sterownik};
+    rc522_create(&cfg, &rc522_czytnik);
+    rc522_register_events(rc522_czytnik, RC522_EVENT_PICC_STATE_CHANGED, na_zdarzenie_rc522, NULL);
+    rc522_start(rc522_czytnik);
+}
+
+// =====================================================================  GOTOWE - MQTT
+static void na_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    esp_mqtt_event_handle_t e = data;
+    switch ((esp_mqtt_event_id_t)id) {
+    case MQTT_EVENT_CONNECTED:
+        mqtt_ok = true;
+        ESP_LOGI(TAG, "MQTT OK");
+        esp_mqtt_client_subscribe(mqtt, T_A_DECYZJA, 1);
+        wyslij_status();
+        break;
+    case MQTT_EVENT_DISCONNECTED:
+        mqtt_ok = false;
+        break;
+    case MQTT_EVENT_DATA:
+        if (e->topic_len == (int)strlen(T_A_DECYZJA) && strncmp(e->topic, T_A_DECYZJA, e->topic_len) == 0) {
+            char b[256];
+            int n = e->data_len < (int)sizeof(b) - 1 ? e->data_len : (int)sizeof(b) - 1;
+            memcpy(b, e->data, n);
+            b[n] = 0;
+            na_decyzje(b);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void start_mqtt(void)
+{
+    static char uri[48];
+    snprintf(uri, sizeof(uri), "mqtt://%s:%d", BRAMA_IP, MQTT_PORT);
+    esp_mqtt_client_config_t c = {
+        .broker.address.uri = uri,
+        .credentials.client_id = ID_DRZWI_A,
+        .session.keepalive = 30,
+        .session.last_will = {.topic = T_A_STATUS_DRZWI, .msg = "{\"stan\":\"offline\"}", .qos = 1, .retain = 1},
+    };
+    mqtt = esp_mqtt_client_init(&c);
+    esp_mqtt_client_register_event(mqtt, ESP_EVENT_ANY_ID, na_mqtt, NULL);
+    esp_mqtt_client_start(mqtt);
+}
+
+// =====================================================================  GOTOWE - ESP-WIFI-MESH (root)
+static void zadanie_mesh_rx(void *arg)
+{
+    static uint8_t buf[MESH_MPS + 1];
+    mesh_addr_t od;
+    mesh_data_t dane;
+    int flaga;
+    while (1) {
+        dane.data = buf;
+        dane.size = MESH_MPS;
+        if (esp_mesh_recv(&od, &dane, portMAX_DELAY, &flaga, NULL, 0) != ESP_OK || dane.size == 0) continue;
+        buf[dane.size] = 0;
+        ostatnio_wezel_b_ms = teraz_ms();      // w prototypie jedynym węzłem mesh jest B-wezel-01
+        wezel_b_online = true;
+        przekaz_z_mesh((char *)buf);
+    }
+}
+
+static void na_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
+    ESP_LOGI(TAG, "IP od bramy: " IPSTR, IP2STR(&e->ip_info.ip));
+    static bool raz = false;
+    if (!raz) { raz = true; start_mqtt(); }
+}
+
+static void na_mesh(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    switch (id) {
+    case MESH_EVENT_PARENT_CONNECTED:
+        ESP_LOGI(TAG, "root połączony z Wi-Fi %s (warstwa %d)", WIFI_SSID, esp_mesh_get_layer());
+        esp_netif_dhcpc_stop(netif_sta);       // jak w przykładzie ESP-IDF: root pobiera adres z DHCP bramy
+        esp_netif_dhcpc_start(netif_sta);
+        break;
+    case MESH_EVENT_CHILD_CONNECTED:
+        ESP_LOGI(TAG, "do mesh dołączył węzeł");
+        break;
+    case MESH_EVENT_CHILD_DISCONNECTED:
+        ESP_LOGW(TAG, "węzeł odłączył się od mesh");
+        break;
+    case MESH_EVENT_PARENT_DISCONNECTED:
+        ESP_LOGW(TAG, "root stracił Wi-Fi bramy");
+        break;
+    default:
+        break;
+    }
+}
+
+static void start_mesh(void)
+{
+    ESP_ERROR_CHECK(esp_netif_create_default_wifi_mesh_netifs(&netif_sta, NULL));
+    wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&wc));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, na_ip, NULL));
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_ERROR_CHECK(esp_mesh_init());
+    ESP_ERROR_CHECK(esp_event_handler_register(MESH_EVENT, ESP_EVENT_ANY_ID, na_mesh, NULL));
+    ESP_ERROR_CHECK(esp_mesh_set_max_layer(MESH_MAX_WARSTW));
+    ESP_ERROR_CHECK(esp_mesh_disable_ps());
+    ESP_ERROR_CHECK(esp_mesh_set_ap_assoc_expire(10));
+    ESP_ERROR_CHECK(esp_mesh_fix_root(true));          // stały root - bez głosowania (tak samo na węźle B)
+
+    mesh_cfg_t cfg = MESH_INIT_CONFIG_DEFAULT();
+    uint8_t mesh_id[6] = MESH_ID;
+    memcpy((uint8_t *)&cfg.mesh_id, mesh_id, 6);
+    cfg.channel = WIFI_KANAL;
+    cfg.router.ssid_len = strlen(WIFI_SSID);
+    memcpy((uint8_t *)&cfg.router.ssid, WIFI_SSID, cfg.router.ssid_len);
+    memcpy((uint8_t *)&cfg.router.password, WIFI_HASLO, strlen(WIFI_HASLO));
+    ESP_ERROR_CHECK(esp_mesh_set_ap_authmode(WIFI_AUTH_WPA2_PSK));
+    cfg.mesh_ap.max_connection = 6;
+    cfg.mesh_ap.nonmesh_max_connection = 0;
+    memcpy((uint8_t *)&cfg.mesh_ap.password, MESH_HASLO, strlen(MESH_HASLO));
+    ESP_ERROR_CHECK(esp_mesh_set_config(&cfg));
+
+    // Ten węzeł jest rootem: łączy się bezpośrednio z Wi-Fi bramy (dokumentacja ESP-WIFI-MESH:
+    // "the root node should call esp_mesh_set_parent", pozostałe węzły tylko esp_mesh_fix_root)
+    wifi_config_t rodzic = {0};
+    memcpy(rodzic.sta.ssid, WIFI_SSID, strlen(WIFI_SSID));
+    memcpy(rodzic.sta.password, WIFI_HASLO, strlen(WIFI_HASLO));
+    rodzic.sta.channel = WIFI_KANAL;
+    ESP_ERROR_CHECK(esp_mesh_set_parent(&rodzic, NULL, MESH_ROOT, MESH_ROOT_LAYER));
+    ESP_ERROR_CHECK(esp_mesh_start());
+    xTaskCreate(zadanie_mesh_rx, "mesh_rx", 4096, NULL, 5, NULL);
+}
+
+void app_main(void)
+{
+    ESP_LOGI(TAG, "Węzeł drzwiowy A + root mesh, kontrakt v%s", KONTRAKT_WERSJA);
+    ESP_ERROR_CHECK(nvs_flash_init());
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    start_kontaktron();
+    start_rfid();
+    start_mesh();
+    xTaskCreate(zadanie_status, "status", 3072, NULL, 4, NULL);
+}

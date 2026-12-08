@@ -1,0 +1,14 @@
+# /etc/systemd/system/serwer.service  ; sudo systemctl enable --now serwer ; log: journalctl -u serwer -f
+[Unit]
+Description=PBL3 serwer rowerowni
+After=mosquitto.service network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/PBL3/serwer/aplikacja
+ExecStart=/usr/bin/python3 serwer.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

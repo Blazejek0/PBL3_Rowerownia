@@ -1,0 +1,4 @@
+# Komponenty pobierane automatycznie przy pierwszym "idf.py build"
+dependencies:
+  idf: ">=5.1"
+  abobija/rc522: "^4.0.1"        # czytnik RC522 (SPI)

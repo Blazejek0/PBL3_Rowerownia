@@ -1,0 +1,12 @@
+{
+  "opis": "Strefy miejsc dla kamery A-wizja-01. Współrzędne w pikselach klatki 640x480, wielokąt zgodnie z ruchem wskazówek zegara. Wyznacz je narzędziem rysuj_strefy.py na zdjęciu ze stanowiska.",
+  "rozdzielczosc": [640, 480],
+  "miejsca": [
+    {"nr": 1, "wielokat": [[20, 260], [120, 260], [120, 470], [20, 470]]},
+    {"nr": 2, "wielokat": [[125, 260], [225, 260], [225, 470], [125, 470]]},
+    {"nr": 3, "wielokat": [[230, 260], [330, 260], [330, 470], [230, 470]]},
+    {"nr": 4, "wielokat": [[335, 260], [435, 260], [435, 470], [335, 470]]},
+    {"nr": 5, "wielokat": [[440, 260], [540, 260], [540, 470], [440, 470]]},
+    {"nr": 6, "wielokat": [[545, 260], [635, 260], [635, 470], [545, 470]]}
+  ]
+}
