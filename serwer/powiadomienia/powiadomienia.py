@@ -1,9 +1,7 @@
 """
 POWIADOMIENIA (F8) - Błażej. Działa na serwerze obok aplikacji Kacpra.
 
-Słucha alarmów rowerownia/+/alarm na brokerze i dla każdego wysyła:
-  - e-mail do operatora (SMTP),
-  - opcjonalnie powiadomienie push na telefon przez ntfy (zamiast płatnego SMS-a).
+Słucha alarmów rowerownia/+/alarm na brokerze i dla każdego wysyła e-mail do operatora (SMTP).
 Ten sam alarm (rowerownia + typ) nie częściej niż raz na minutę, żeby nie zasypać skrzynki.
 
 Ustawienia (zmienne środowiskowe - hasła NIE trafiają do repo):
@@ -12,7 +10,6 @@ Ustawienia (zmienne środowiskowe - hasła NIE trafiają do repo):
   POWIADOMIENIA_LOGIN      login skrzynki nadawcy
   POWIADOMIENIA_HASLO      hasło (w Gmailu: „hasło do aplikacji”)
   POWIADOMIENIA_DO         adres operatora (kilka adresów po przecinku)
-  POWIADOMIENIA_NTFY       opcjonalnie pełny adres tematu ntfy, np. https://ntfy.sh/pbl3-rowerownia-xyz
 
 Uruchomienie:
   python3 serwer/powiadomienia/powiadomienia.py              # broker na localhost (na serwerze)
@@ -23,8 +20,6 @@ import os
 import smtplib
 import sys
 import time
-import urllib.parse
-import urllib.request
 from email.message import EmailMessage
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "wspolne"))
@@ -66,12 +61,6 @@ def wyslij_email(temat, tresc):
     serwer.quit()
 
 
-def wyslij_push(temat, tresc):
-    # tytuł w adresie (?title=...), bo nagłówki HTTP nie przenoszą polskich znaków
-    adres = os.environ["POWIADOMIENIA_NTFY"] + "?priority=high&title=" + urllib.parse.quote(temat)
-    urllib.request.urlopen(urllib.request.Request(adres, data=tresc.encode("utf-8")), timeout=15)
-
-
 class Powiadomienia:
     def __init__(self, a):
         self.a = a
@@ -100,19 +89,12 @@ class Powiadomienia:
         if self.a.proba:
             return
 
-        # 3. wysyłka - błąd jednego kanału nie blokuje drugiego
-        if os.environ.get("POWIADOMIENIA_SMTP"):
-            try:
-                wyslij_email(temat, tresc)
-                print("  e-mail wysłany")
-            except Exception as e:
-                print(f"  BŁĄD e-mail: {e}")
-        if os.environ.get("POWIADOMIENIA_NTFY"):
-            try:
-                wyslij_push(temat, tresc)
-                print("  push wysłany")
-            except Exception as e:
-                print(f"  BŁĄD push: {e}")
+        # 3. wysyłka e-maila (błąd tylko wypisujemy - program działa dalej)
+        try:
+            wyslij_email(temat, tresc)
+            print("  e-mail wysłany")
+        except Exception as e:
+            print(f"  BŁĄD e-mail: {e}")
 
     def start(self):
         print(f"Powiadomienia - nasłuch alarmów na {self.a.host}:{self.a.port}"

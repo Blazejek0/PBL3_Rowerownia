@@ -99,7 +99,7 @@ const tresc = [
     ["F5. Wykrywanie kradzieży", "otwarcie bez karty (A), otwarcie wiaty (C), sabotaż obudowy węzła C (przycisk), ruch z PIR i zdjęcie przy alarmie (A)", "A, C: brama i odbiornik działają; sabotaż: sprawdzony w odbiorniku, przycisk na ESP32 [[do testu]]; PIR i zdjęcie: [[Kacper]]"],
     ["F6. Podgląd z kamery", "zdjęcie JPEG wysyłane automatycznie po alarmie w A", "[[Kacper]]"],
     ["F7. Aplikacja webowa", "strona na serwerze: wolne miejsca, stan drzwi, węzły, alarmy, zarządzanie kartami", "[[Kacper]]"],
-    ["F8. Powiadomienia", "osobny program na serwerze: e-mail do operatora (SMTP) i powiadomienie push na telefon (ntfy) zamiast SMS-a, dla każdego alarmu; potwierdzenia rezerwacji razem z F4", "alarmy: działa (test z testowym serwerem pocztowym); uruchomienie na serwerze [[do zrobienia]]; rezerwacje: [[Kacper]]"],
+    ["F8. Powiadomienia", "osobny program na serwerze: e-mail do operatora (SMTP) dla każdego alarmu; SMS pominięty (wymaga umowy z operatorem lub płatnej bramki); potwierdzenia rezerwacji razem z F4", "alarmy: działa (test z testowym serwerem pocztowym); uruchomienie na serwerze [[do zrobienia]]; rezerwacje: [[Kacper]]"],
     ["F9. Diagnostyka", "status każdego węzła (Wi-Fi co 60 s, LoRa co 5 min), Last Will `offline`, brak statusu przez 3 min (LoRa 15 min) - alarm `wezel_offline`", "brama i odbiornik: działa (test z symulatorem); węzły ESP32: [[Igor]]"],
   ], [2.2, 5.2, 3.2], "Funkcjonalności z etapu 1 i ich realizacja"),
 
@@ -198,7 +198,7 @@ const tresc = [
     ["`wezly/wiata_C/`", "węzeł LoRa wiaty C (ESP32-S3)", "Błażej Marczuk"],
     ["`wezly/drzwi_A/`, `wezly/B/`", "węzeł drzwiowy A z rootem mesh, węzeł rowerowni B (ESP-IDF)", "Igor Reszka"],
     ["`wezly/wizja/`, `serwer/aplikacja/`", "węzeł wizyjny (YOLO), serwer i aplikacja www", "Kacper Grębosz"],
-    ["`serwer/powiadomienia/`", "powiadomienia e-mail i push (F8)", "Błażej Marczuk"],
+    ["`serwer/powiadomienia/`", "powiadomienia e-mail (F8)", "Błażej Marczuk"],
     ["`narzedzia/`", "nadajnik i podsłuch LoRa do testów", "Błażej Marczuk"],
   ], [2.6, 5.5, 2], "Struktura repozytorium"),
 
