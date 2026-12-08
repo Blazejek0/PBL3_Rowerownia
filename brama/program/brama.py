@@ -51,6 +51,7 @@ class Brama:
         self.blokada = threading.Lock()
         self.karty = self.wczytaj_karty()
         self.ostatnia_uprawniona = {"A": 0.0}       # czas ostatniej decyzji "otworz"
+        self.otwarte_od = {}                         # R -> (kiedy drzwi się otworzyły, węzeł) - F2: otwarte za długo
         # stan rowerowni - z tego powstaje temat rowerownia/<R>/stan
         self.stan = {r: {"wolne": None, "liczba": None, "drzwi": None, "wezly": {}} for r in config.ROWEROWNIE}
         self.ostatni_status = {}                     # (R, id_wezla) -> time.time() ostatniego statusu
@@ -168,6 +169,12 @@ class Brama:
         print(f"[{zegar()}] drzwi {r}: {stan}")
         self.historia("drzwi", f"{r} {stan}")
 
+        # zapamiętujemy, od kiedy drzwi są otwarte - sprawdza to pilnuj_wezlow()
+        if stan == "otwarte" and poprzedni != "otwarte":
+            self.otwarte_od[r] = (time.time(), d["wezel"])
+        if stan == "zamkniete":
+            self.otwarte_od.pop(r, None)
+
         if r == "A" and stan == "otwarte" and poprzedni != "otwarte":
             if time.time() - self.ostatnia_uprawniona["A"] > config.OKNO_KARTY_S:
                 self.wyslij_alarm("A", "otwarcie_bez_karty", d["wezel"], "Drzwi otwarte bez uprawnionej karty")
@@ -209,7 +216,8 @@ class Brama:
         self.historia("karty", f"{len(self.karty)} kart z serwera")
 
     def pilnuj_wezlow(self):
-        """Co 15 s: węzeł online, który nie przysłał statusu od 3 min -> offline + alarm."""
+        """Co 15 s: węzeł online, który nie przysłał statusu od 3 min -> offline + alarm.
+        Przy okazji: drzwi otwarte dłużej niż DRZWI_OTWARTE_MAX_S -> alarm drzwi_otwarte_dlugo (raz na otwarcie)."""
         # tych nie pilnujemy po czasie: odbiornik LoRa wysyła status tylko raz przy starcie,
         # a wiatę C pilnuje sam odbiornik (u niej limit to 15 min)
         pomijane = (config.ID_ODBIORNIK_LORA, config.ID_LORA_C)
@@ -223,6 +231,12 @@ class Brama:
                         self.stan[r]["wezly"][wezel] = "offline"
                         self.wyslij_alarm(r, "wezel_offline", wezel, f"Brak statusu węzła {wezel} od 3 min")
                         self.wyslij_stan(r)
+
+                for r, (od_kiedy, wezel) in list(self.otwarte_od.items()):
+                    if time.time() - od_kiedy > config.DRZWI_OTWARTE_MAX_S:
+                        self.wyslij_alarm(r, "drzwi_otwarte_dlugo", wezel,
+                                          f"Drzwi otwarte od {int(time.time() - od_kiedy)} s")
+                        del self.otwarte_od[r]      # jeden alarm na jedno otwarcie
 
     def co_30_s(self):
         """GOTOWE: co config.STAN_CO_S publikuje stan każdej rowerowni, o której coś wiadomo."""

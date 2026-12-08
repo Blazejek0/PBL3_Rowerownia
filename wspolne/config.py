@@ -10,7 +10,7 @@ Zasady:
   na prawdziwej sieci. Do testów na lokalnym brokerze (localhost) nie są potrzebne.
 """
 
-KONTRAKT_WERSJA = "1.1"
+KONTRAKT_WERSJA = "1.2"
 WSTAW = "<wstaw_wlasne>"                 # znacznik wartości do uzupełnienia
 
 # ---------------- Sieć IoT (rowerownia A, lokalnie przy bramie) ----------------
@@ -51,6 +51,7 @@ LICZBA_MIEJSC_C = 8                      # z 16 bitów mapy w ramce używamy pie
 
 # ---------------- Czasy (sekundy) ----------------
 OKNO_KARTY_S = 15                        # drzwi otwarte do 15 s po uprawnionej karcie = OK
+DRZWI_OTWARTE_MAX_S = 60                 # drzwi otwarte dłużej = alarm drzwi_otwarte_dlugo (F2)
 STATUS_CO_S = 60                         # wiadomość kontrolna węzłów Wi-Fi / mesh
 OFFLINE_PO_S = 180                       # brak statusu przez 3 min = węzeł offline
 LORA_STATUS_CO_S = 300                   # ramka STATUS z wiaty C co 5 min
@@ -86,6 +87,7 @@ def t_stan(r):                return temat(r, "stan")
 # typy alarmów (pole "typ" w <R>/alarm)
 TYPY_ALARMOW = (
     "otwarcie_bez_karty",     # A: drzwi otwarte bez uprawnionej karty w OKNO_KARTY_S
+    "drzwi_otwarte_dlugo",    # dowolna rowerownia: drzwi otwarte dłużej niż DRZWI_OTWARTE_MAX_S
     "wiata_otwarta",          # C: ramka ALARM z flagą otwarcia
     "sabotaz",                # C: ramka ALARM z flagą sabotażu
     "wezel_offline",          # dowolny węzeł: Last Will lub brak statusu

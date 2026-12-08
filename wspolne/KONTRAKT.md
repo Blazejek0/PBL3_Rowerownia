@@ -1,4 +1,7 @@
-# KONTRAKT - etap 2, wersja 1.1
+# KONTRAKT - etap 2, wersja 1.2
+
+> **Zmiany w 1.2 (8.12.2026):** nowy typ alarmu `drzwi_otwarte_dlugo` (F2 z etapu 1) i stała `DRZWI_OTWARTE_MAX_S` w `config.py`.
+> Formaty istniejących wiadomości bez zmian - węzły z 1.1 działają dalej.
 
 **Inteligentna rowerownia - PBL3.** Błażej Marczuk, Igor Reszka, Kacper Grębosz.
 
@@ -108,6 +111,7 @@ Pola z „(opc.)” można pominąć. Innych pól nie dodajemy bez zmiany kontra
 | `typ` | Kto wykrywa | Warunek |
 |---|---|---|
 | `otwarcie_bez_karty` | brama | drzwi A `otwarte`, a w ciągu ostatnich 15 s nie było decyzji `otworz` |
+| `drzwi_otwarte_dlugo` | brama | drzwi dowolnej rowerowni `otwarte` dłużej niż `DRZWI_OTWARTE_MAX_S` (60 s), jeden alarm na jedno otwarcie |
 | `wiata_otwarta` | odbiornik LoRa (brama) | ramka ALARM z flagą otwarcia |
 | `sabotaz` | odbiornik LoRa (brama) | ramka ALARM z flagą sabotażu |
 | `wezel_offline` | brama | status `offline` (Last Will) albo brak statusu przez 3 min (LoRa: 15 min) |

@@ -18,6 +18,7 @@ brama/
   konfiguracja/          Błażej   Wi-Fi PBL3-IoT, Mosquitto, zapora (+ VPN, most, autostart po testach)
 serwer/
   aplikacja/             Kacper   serwer.py, strona, Mosquitto serwera
+  powiadomienia/         Błażej   e-mail i push na telefon przy alarmie (F8)
   konfiguracja/          Błażej   VPN i zapora serwera (dojdzie po teście z serwerem)
 narzedzia/
   test_lora/             Błażej   nadajnik i podsłuch LoRa do testów bez ESP32
@@ -66,12 +67,13 @@ python3 wspolne/udawaj_brame.py                 # udaje bramę (do testów węz�
 ```
 Na prawdziwej sieci: podłącz się do Wi-Fi `PBL3-IoT` i uruchom `python3 wspolne/sprawdz_kontrakt.py --host 192.168.50.1`.
 
-## Stan (8.12.2026)
+## Stan (8.12.2026, kontrakt 1.2)
 
 | Moduł | Stan |
 |---|---|
 | Sieć PBL3-IoT, broker na bramie, zapora | działa na RPi (PI4-36) |
-| Odbiornik LoRa + brama v2 | działa, przetestowane na prawdziwych modułach LoRa i z symulatorem węzłów |
+| Odbiornik LoRa + brama v2 | działa, przetestowane na prawdziwych modułach LoRa i z symulatorem węzłów; alarm „drzwi otwarte zbyt długo” (F2, kontrakt 1.2) |
+| Powiadomienia e-mail / push (F8) | działa na testowym serwerze pocztowym, do uruchomienia na serwerze |
 | Węzeł LoRa wiaty C (ESP32) | działa: ESP32 → LoRa → brama → MQTT, walidator same OK |
 | VPN, most MQTT, autostart bramy | przygotowane, dojdą do repo po teście z serwerem |
 | Moduły Igora i Kacpra | szkielety z TODO |
