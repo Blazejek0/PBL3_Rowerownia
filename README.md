@@ -15,11 +15,11 @@ wezly/
   wiata_C/               Błażej   ESP32-S3 + LoRa-E5: węzeł wiaty C
 brama/
   program/               Błażej   brama.py + odbiornik LoRa (wątek), karty.json
-  konfiguracja/          Błażej   Wi-Fi PBL3-IoT, Mosquitto, zapora (+ VPN, most, autostart po testach)
+  konfiguracja/          Błażej   Wi-Fi PBL3-IoT, Mosquitto, zapora, VPN WireGuard, most MQTT
 serwer/
   aplikacja/             Kacper   serwer.py, strona, Mosquitto serwera
   powiadomienia/         Błażej   e-mail do operatora przy alarmie (F8)
-  konfiguracja/          Błażej   VPN i zapora serwera (dojdzie po teście z serwerem)
+  konfiguracja/          Błażej   WireGuard serwera
 narzedzia/
   test_lora/             Błażej   nadajnik i podsłuch LoRa do testów bez ESP32
 zadania/                 opisy zadań każdego z paczek startowych (igor.md, kacper.md, blazej.md)
@@ -75,5 +75,6 @@ Na prawdziwej sieci: podłącz się do Wi-Fi `PBL3-IoT` i uruchom `python3 wspol
 | Odbiornik LoRa + brama v2 | działa, przetestowane na prawdziwych modułach LoRa i z symulatorem węzłów; alarm „drzwi otwarte zbyt długo” (F2, kontrakt 1.2) |
 | Powiadomienia e-mail (F8) | działa na testowym serwerze pocztowym, do uruchomienia na serwerze |
 | Węzeł LoRa wiaty C (ESP32) | działa: ESP32 → LoRa → brama → MQTT, walidator same OK |
-| VPN, most MQTT, autostart bramy | przygotowane, dojdą do repo po teście z serwerem |
+| VPN WireGuard + most MQTT | działa (serwer testowy: komputer z Windows), bufor przy zerwaniu tunelu sprawdzony |
+| Autostart bramy | do zrobienia |
 | Moduły Igora i Kacpra | szkielety z TODO |
