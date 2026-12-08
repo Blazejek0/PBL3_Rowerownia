@@ -1,0 +1,44 @@
+digraph G {
+  graph [rankdir=TB, fontname="DejaVu Sans", fontsize=11, nodesep=0.35, ranksep=0.55, bgcolor="white", pad=0.2];
+  node  [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=10, penwidth=2.2, margin="0.12,0.06"];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#555555"];
+
+  przegladarka [label="Przeglądarka\n(operator / użytkownik)", fillcolor="#F2F2F2", color="#888888", penwidth=1];
+  serwer [label="Serwer - RPi 4 nr 3\nMosquitto, baza, aplikacja www\nWireGuard 10.8.0.1", fillcolor="#FFF2CC", color="#9C27B0"];
+
+  subgraph cluster_A {
+    label="Rowerownia A (sieć PBL3-IoT 192.168.50.0/24, kanał 6)"; style="dashed"; color="#999999"; fontsize=10;
+    brama [label="Brama - RPi 4 nr 1 (192.168.50.1)\nMosquitto, brama.py, odbiornik LoRa\nWi-Fi AP, zapora nftables, WireGuard 10.8.0.2", fillcolor="#D9EAD3", color="#D62828"];
+    lorarx [label="LoRa-E5 nr 2\n(USB)", fillcolor="#D9EAD3", color="#D62828"];
+    drzwiA [label="A-drzwi-01 - ESP32-S3\nRFID RC522, diody, przycisk\nroot ESP-WIFI-MESH", fillcolor="#FFF2CC", color="#1C64F2"];
+    wizja [label="A-wizja-01 - RPi 4 nr 2\nkamera + YOLO, PIR\n(192.168.50.20)", fillcolor="#FFF2CC", color="#9C27B0"];
+  }
+  subgraph cluster_B {
+    label="Rowerownia B (tylko mesh)"; style="dashed"; color="#999999"; fontsize=10;
+    przek [label="przekaźnik mesh\nESP32", fillcolor="#FFF2CC", color="#1C64F2"];
+    wezB [label="B-wezel-01 - ESP32\nprzycisk drzwi", fillcolor="#FFF2CC", color="#1C64F2"];
+  }
+  subgraph cluster_C {
+    label="Wiata C (LoRa)"; style="dashed"; color="#999999"; fontsize=10;
+    wiata [label="C-lora-01 - ESP32-S3\n+ LoRa-E5 nr 1 (UART)\nkontaktron", fillcolor="#D9EAD3", color="#D62828"];
+  }
+
+  przegladarka -> serwer [label=" HTTP", dir=forward];
+  brama -> serwer [label=" MQTT (most) w tunelu WireGuard\n UDP 51820, Ethernet", color="#D62828", fontcolor="#D62828"];
+  drzwiA -> brama [label=" Wi-Fi, MQTT", dir=both];
+  wizja -> brama [label=" Wi-Fi, MQTT", dir=both];
+  lorarx -> brama [label=" USB/UART", arrowhead=none];
+  wiata -> lorarx [label=" LoRa 868,5 MHz, SF9\n ramka 12 B z podpisem", color="#D62828", fontcolor="#D62828"];
+  wezB -> przek [label=" Wi-Fi mesh"];
+  przek -> drzwiA [label=" Wi-Fi mesh"];
+
+  subgraph cluster_leg {
+    label="Legenda"; style="solid"; color="#BBBBBB"; fontsize=9;
+    l1 [label="obramowanie: Błażej", fillcolor="white", color="#D62828", fontsize=8];
+    l2 [label="obramowanie: Igor", fillcolor="white", color="#1C64F2", fontsize=8];
+    l3 [label="obramowanie: Kacper", fillcolor="white", color="#9C27B0", fontsize=8];
+    l4 [label="zielone: działa na sprzęcie", fillcolor="#D9EAD3", color="#888888", penwidth=1, fontsize=8];
+    l5 [label="żółte: w realizacji", fillcolor="#FFF2CC", color="#888888", penwidth=1, fontsize=8];
+    l1 -> l2 -> l3 -> l4 -> l5 [style=invis];
+  }
+}
