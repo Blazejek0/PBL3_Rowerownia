@@ -93,13 +93,13 @@ const tresc = [
   p("Tabela 1 zestawia funkcje F1-F9 zaplanowane w etapie 1 (rozdz. 6) z ich realizacją w prototypie."),
   ...tabela(["Funkcja (etap 1)", "Realizacja w prototypie", "Stan"], [
     ["F1. Kontrola dostępu", "karta RFID (RC522) w rowerowni A; decyzję `otworz` / `odmowa` podejmuje lokalnie brama na podstawie listy kart synchronizowanej z serwerem; zworę zastępują diody (zielona - otwarcie, czerwona - odmowa)", "brama: działa (test z symulatorem węzła); węzeł A: [[Igor]]"],
-    ["F2. Stan drzwi", "kontaktron w wiacie C, przycisk w rowerowniach A i B; alarm `otwarcie_bez_karty` (A), `wiata_otwarta` (C)", "wiata C: działa na sprzęcie; A, B: brama gotowa, węzły [[Igor]]. Alarm „drzwi otwarte zbyt długo”: [[do decyzji]]"],
+    ["F2. Stan drzwi", "kontaktron w wiacie C, przycisk w rowerowniach A i B; alarmy `otwarcie_bez_karty` (A), `wiata_otwarta` (C) i `drzwi_otwarte_dlugo` (każda rowerownia)", "wiata C: działa na sprzęcie; A, B: brama gotowa, węzły [[Igor]]; alarm `drzwi_otwarte_dlugo` (drzwi otwarte > 60 s): działa (test z symulatorem)"],
     ["F3. Zajętość miejsc", "kamera z YOLO w rowerowni A; w wiacie C mapa 8 miejsc w ramce LoRa (przycisk symulujący zajęcie)", "brama i wiata C: działa; kamera: [[Kacper]]"],
     ["F4. Rezerwacje", "aplikacja na serwerze", "[[Kacper]]"],
     ["F5. Wykrywanie kradzieży", "otwarcie bez karty (A), otwarcie wiaty (C), sabotaż obudowy węzła C (przycisk), ruch z PIR i zdjęcie przy alarmie (A)", "A, C: brama i odbiornik działają; sabotaż: sprawdzony w odbiorniku, przycisk na ESP32 [[do testu]]; PIR i zdjęcie: [[Kacper]]"],
     ["F6. Podgląd z kamery", "zdjęcie JPEG wysyłane automatycznie po alarmie w A", "[[Kacper]]"],
     ["F7. Aplikacja webowa", "strona na serwerze: wolne miejsca, stan drzwi, węzły, alarmy, zarządzanie kartami", "[[Kacper]]"],
-    ["F8. Powiadomienia", "e-mail / SMS przy alarmie", "[[do decyzji - poza prototypem?]]"],
+    ["F8. Powiadomienia", "osobny program na serwerze: e-mail do operatora (SMTP) i powiadomienie push na telefon (ntfy) zamiast SMS-a, dla każdego alarmu; potwierdzenia rezerwacji razem z F4", "alarmy: działa (test z testowym serwerem pocztowym); uruchomienie na serwerze [[do zrobienia]]; rezerwacje: [[Kacper]]"],
     ["F9. Diagnostyka", "status każdego węzła (Wi-Fi co 60 s, LoRa co 5 min), Last Will `offline`, brak statusu przez 3 min (LoRa 15 min) - alarm `wezel_offline`", "brama i odbiornik: działa (test z symulatorem); węzły ESP32: [[Igor]]"],
   ], [2.2, 5.2, 3.2], "Funkcjonalności z etapu 1 i ich realizacja"),
 
@@ -117,12 +117,12 @@ const tresc = [
   ], [2, 4, 4.5], "Uproszczenia prototypu względem architektury z etapu 1"),
 
   h2("2.2. Architektura oprogramowania"),
-  p("Podział na moduły jest taki jak w Tabeli 13 sprawozdania z etapu 1. Moduły różnych węzłów komunikują się wyłącznie przez tematy MQTT i ramkę LoRa, opisane we wspólnym dokumencie `KONTRAKT.md` (wersja 1.1)."),
+  p("Podział na moduły jest taki jak w Tabeli 13 sprawozdania z etapu 1. Moduły różnych węzłów komunikują się wyłącznie przez tematy MQTT i ramkę LoRa, opisane we wspólnym dokumencie `KONTRAKT.md` (wersja 1.2)."),
   li("**Brama (Python, RPi 4 nr 1):** osobne wątki - komunikacja MQTT, logika (kontrola dostępu, alarmy, stan rowerowni), odbiór LoRa z portu szeregowego, pilnowanie węzłów i cykliczna publikacja stanu. Wątki wymieniają dane przez kolejkę (rozdz. 13.4 etapu 1). Przekazanie danych na serwer z buforem realizuje most Mosquitto."),
   li("**Węzeł wiaty C (C++/Arduino, ESP32-S3):** pętla główna z odczytem wejść (filtr drgań styków), budowa i podpis ramki (HMAC-SHA256), sterowanie modułem LoRa-E5 komendami AT; numer ramki zapisywany w pamięci nieulotnej."),
   li("**Węzły ESP32 A i B (C, ESP-IDF):** zadania FreeRTOS - RFID, sieć i MQTT, wiadomości kontrolne; kontaktron obsługiwany przerwaniem; ESP-WIFI-MESH ze stałym rootem w węźle A. [[Igor - uzupełnić]]"),
   li("**Węzeł wizyjny (Python, RPi 4 nr 2):** przechwytywanie obrazu, detekcja YOLO w osobnym procesie, przypisanie do stref miejsc, PIR, zdjęcie przy alarmie. [[Kacper - uzupełnić]]"),
-  li("**Serwer (Python):** broker, baza danych i aplikacja www. [[Kacper - uzupełnić]]"),
+  li("**Serwer (Python):** broker, baza danych i aplikacja www [[Kacper - uzupełnić]]; obok działa niezależny program powiadomień (F8), który słucha alarmów na brokerze."),
   p("Każdy moduł można uruchomić i sprawdzić bez pozostałych: wspólny folder zawiera symulatory bramy, węzłów i modułu LoRa oraz walidator, który sprawdza temat i format każdej wiadomości na brokerze."),
 
   h2("2.3. Interfejsy"),
@@ -197,7 +197,8 @@ const tresc = [
     ["`brama/`", "program bramy z odbiornikiem LoRa, konfiguracja Wi-Fi, brokera, zapory i VPN", "Błażej Marczuk"],
     ["`wezly/wiata_C/`", "węzeł LoRa wiaty C (ESP32-S3)", "Błażej Marczuk"],
     ["`wezly/drzwi_A/`, `wezly/B/`", "węzeł drzwiowy A z rootem mesh, węzeł rowerowni B (ESP-IDF)", "Igor Reszka"],
-    ["`wezly/wizja/`, `serwer/`", "węzeł wizyjny (YOLO), serwer i aplikacja www", "Kacper Grębosz"],
+    ["`wezly/wizja/`, `serwer/aplikacja/`", "węzeł wizyjny (YOLO), serwer i aplikacja www", "Kacper Grębosz"],
+    ["`serwer/powiadomienia/`", "powiadomienia e-mail i push (F8)", "Błażej Marczuk"],
     ["`narzedzia/`", "nadajnik i podsłuch LoRa do testów", "Błażej Marczuk"],
   ], [2.6, 5.5, 2], "Struktura repozytorium"),
 
