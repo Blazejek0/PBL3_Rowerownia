@@ -93,7 +93,7 @@ const tresc = [
   p("Tabela 1 zestawia funkcje F1-F9 zaplanowane w etapie 1 (rozdz. 6) z ich realizacją w prototypie."),
   ...tabela(["Funkcja (etap 1)", "Realizacja w prototypie", "Stan"], [
     ["F1. Kontrola dostępu", "karta RFID (RC522) w rowerowni A; decyzję `otworz` / `odmowa` podejmuje lokalnie brama na podstawie listy kart synchronizowanej z serwerem; zworę zastępują diody (zielona - otwarcie, czerwona - odmowa)", "brama: działa (test z symulatorem węzła); węzeł A: [[Igor]]"],
-    ["F2. Stan drzwi", "kontaktron w wiacie C, przycisk w rowerowniach A i B; alarmy `otwarcie_bez_karty` (A), `wiata_otwarta` (C) i `drzwi_otwarte_dlugo` (każda rowerownia)", "wiata C: działa na sprzęcie; A, B: brama gotowa, węzły [[Igor]]; alarm `drzwi_otwarte_dlugo` (drzwi otwarte > 60 s): działa (test z symulatorem)"],
+    ["F2. Stan drzwi", "kontaktron w wiacie C, przycisk w rowerowniach A i B; alarmy `otwarcie_bez_karty` (A), `wiata_otwarta` (C) i `drzwi_otwarte_dlugo` (każda rowerownia)", "wiata C: działa na sprzęcie; A, B: brama gotowa, węzły [[Igor]]; alarm `drzwi_otwarte_dlugo` (drzwi otwarte > 60 s): działa na sprzęcie (wiata C, alarm po 64 s)"],
     ["F3. Zajętość miejsc", "kamera z YOLO w rowerowni A; w wiacie C mapa 8 miejsc w ramce LoRa (przycisk symulujący zajęcie)", "brama i wiata C: działa; kamera: [[Kacper]]"],
     ["F4. Rezerwacje", "aplikacja na serwerze", "[[Kacper]]"],
     ["F5. Wykrywanie kradzieży", "otwarcie bez karty (A), otwarcie wiaty (C), sabotaż obudowy węzła C (przycisk), ruch z PIR i zdjęcie przy alarmie (A)", "A, C: brama i odbiornik działają; sabotaż: sprawdzony w odbiorniku, przycisk na ESP32 [[do testu]]; PIR i zdjęcie: [[Kacper]]"],
@@ -179,9 +179,11 @@ const tresc = [
     children: [new TextRun({ text: `Wydruk węzła wiaty C (monitor portu szeregowego ESP32)`, italics: true, size: 20 })] }),
   ...rysunek("esp_brama.png", 470, "Brama: odbiór ramek z węzła wiaty C i alarm wiata_otwarta"),
   ...rysunek("esp_walidator.png", 470, "Walidator kontraktu: wiadomości wiaty C na brokerze bramy"),
-  p("Logikę bramy sprawdzono z symulatorem węzłów Igora i Kacpra (Rysunek 6): decyzje dla karty znanej i nieznanej, alarm przy otwarciu drzwi bez karty, aktualizacja miejsc, drzwi B przez mesh i alarm po zaniku węzła."),
+  p("Rysunek 6 pokazuje alarm `drzwi_otwarte_dlugo` (F2) dla wiaty pozostawionej otwartej oraz ramki STATUS wysyłane przez węzeł wiaty co 5 minut."),
+  ...rysunek("f2_brama.png", 470, "Brama: alarm drzwi otwartych zbyt długo i cykliczne ramki STATUS węzła wiaty C"),
+  p("Logikę bramy sprawdzono z symulatorem węzłów Igora i Kacpra (Rysunek 7): decyzje dla karty znanej i nieznanej, alarm przy otwarciu drzwi bez karty, aktualizacja miejsc, drzwi B przez mesh i alarm po zaniku węzła."),
   ...rysunek("brama_2.png", 560, "Brama z symulatorem węzłów rowerowni A i B"),
-  p("Laptop podłączony do sieci PBL3-IoT otrzymał adres z DHCP bramy i połączył się z brokerem oraz przez SSH (Rysunek 7)."),
+  p("Laptop podłączony do sieci PBL3-IoT otrzymał adres z DHCP bramy i połączył się z brokerem oraz przez SSH (Rysunek 8)."),
   ...rysunek("siec_test.png", 420, "Dostęp do brokera i bramy z sieci PBL3-IoT"),
   p("[[Do uzupełnienia: węzły ESP32 A i B oraz mesh (Igor), węzeł wizyjny i strona (Kacper), tunel WireGuard i most MQTT (Błażej).]]"),
 
