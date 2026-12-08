@@ -1,7 +1,8 @@
 // =====================================================================
 //  ESP32 nr 1: WĘZEŁ DRZWIOWY ROWERNI A + ROOT SIECI ESP-WIFI-MESH - Igor
 //  (zgodnie z raportem: Tabela 16 i rozdz. 4.2 - ESP-WIFI-MESH, rozdz. 13.4 - zadania FreeRTOS)
-//  ESP-IDF 5.x, ESP32-S3. Sprzęt: RC522 (SPI), kontaktron MC-38, moduł przekaźnika (zwora lub LED).
+//  ESP-IDF 5.x, ESP32-S3. Sprzęt: RC522 (SPI), kontaktron MC-38 (lub przycisk), dioda zielona i czerwona.
+//  W prototypie zamiast przekaźnika i zwory: ESP32 -> dioda (zielona = otwórz, czerwona = odmowa) -> drzwi (kontaktron).
 //
 //  WYJŚCIE MQTT (KONTRAKT.md rozdz. 4) - funkcje wyslij_* są GOTOWE:
 //    rowerownia/A/rfid/odczyt               {"wezel":"A-drzwi-01","karta":"04A1B2C3"}                QoS1
@@ -18,7 +19,7 @@
 //  wiadomości kontrolne (zadanie_status).
 //
 //  GOTOWE: mesh, MQTT, formaty wiadomości, przekazywanie z mesh, przerwanie kontaktronu.
-//  TODO:   oznaczone niżej - logika drzwi, RFID, przekaźnik, status, pilnowanie węzła B.
+//  TODO:   oznaczone niżej - logika drzwi, RFID, diody, status, pilnowanie węzła B.
 //  Test:   udawaj_brame.py + sprawdz_kontrakt.py na brokerze bramy (192.168.50.1).
 // =====================================================================
 #include <stdio.h>
@@ -52,7 +53,8 @@ static const char *TAG = ID_DRZWI_A;
 #define PIN_RC522_SDA    10
 #define PIN_RC522_RST    9
 #define PIN_DRZWI        4     // kontaktron MC-38 - GND, pull-up: magnes przy czujniku = LOW = zamknięte
-#define PIN_PRZEKAZNIK   5     // sprawdź, czy moduł załącza się stanem HIGH czy LOW
+#define PIN_LED_ZIELONA  5     // zielona = zwora puszcza (w prototypie zamiast przekaźnika i zwory)
+#define PIN_LED_CZERWONA 6     // czerwona = odmowa
 #define CZAS_ZWORY_MS    5000
 
 static esp_netif_t *netif_sta;
@@ -128,21 +130,26 @@ static void przekaz_z_mesh(const char *msg)
 // =====================================================================  TODO - logika węzła
 static void zwora(bool otworz)
 {
-    // TODO: gpio_set_level(PIN_PRZEKAZNIK, ...) - uwaga na moduły aktywne stanem LOW
+    // TODO: gpio_set_level(PIN_LED_ZIELONA, otworz ? 1 : 0)  - zielona dioda udaje zworę, która puszcza
+}
+
+static void odmowa(bool wlacz)
+{
+    // TODO: gpio_set_level(PIN_LED_CZERWONA, wlacz ? 1 : 0)
 }
 
 static void led(uint8_t r, uint8_t g, uint8_t b)
 {
-    // TODO (opcjonalnie): wbudowana RGB w ESP32-S3 to WS2812 - komponent espressif/led_strip,
-    // albo dwie zwykłe diody na GPIO. Kolory jak w demo: żółty = czekam, zielony = otwórz,
-    // czerwony = odmowa, fioletowy = brak decyzji w DECYZJA_TIMEOUT_MS.
+    // TODO (opcjonalnie): wbudowana RGB w ESP32-S3 to WS2812 - komponent espressif/led_strip.
+    // Dodatkowe stany: żółty = czekam na decyzję, fioletowy = brak decyzji w DECYZJA_TIMEOUT_MS.
+    // Otwórz / odmowa pokazują już zielona i czerwona dioda (zwora(), odmowa()).
 }
 
 static void na_decyzje(const char *json)
 {
     // TODO: (cJSON_Parse) karta == ostatnio wysłana? inaczej zignoruj.
-    //       "otworz" -> zwora(true), led zielony, wyłącz po CZAS_ZWORY_MS (esp_timer one-shot albo w zadaniu)
-    //       "odmowa" -> led czerwony na 3 s
+    //       "otworz" -> zwora(true) (zielona dioda), wyłącz po CZAS_ZWORY_MS (esp_timer one-shot albo w zadaniu)
+    //       "odmowa" -> odmowa(true) (czerwona dioda) na 3 s
     ESP_LOGI(TAG, "decyzja: %s", json);
 }
 
@@ -192,9 +199,11 @@ static void start_kontaktron(void)
     gpio_config(&io);
     gpio_install_isr_service(0);
     gpio_isr_handler_add(PIN_DRZWI, przerwanie_drzwi, (void *)PIN_DRZWI);
-    gpio_config_t wy = {.pin_bit_mask = 1ULL << PIN_PRZEKAZNIK, .mode = GPIO_MODE_OUTPUT};
+    gpio_config_t wy = {.pin_bit_mask = (1ULL << PIN_LED_ZIELONA) | (1ULL << PIN_LED_CZERWONA),
+                        .mode = GPIO_MODE_OUTPUT};
     gpio_config(&wy);
     zwora(false);
+    odmowa(false);
     xTaskCreate(zadanie_drzwi, "drzwi", 3072, NULL, 5, NULL);
 }
 

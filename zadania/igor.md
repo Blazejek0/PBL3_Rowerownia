@@ -14,7 +14,7 @@ Zgodnie z raportem (Tabela 16, rozdz. 4.2 i 13.4):
 | # | Co | Projekt | Termin |
 |---|---|---|---|
 | 0 | ESP-IDF 5.x (VS Code + rozszerzenie „ESP-IDF”), uruchomiony przykład `examples/mesh/internal_communication` na 2 płytkach | - | tydzień 0 |
-| 1 | Węzeł drzwiowy A: RFID, kontaktron, przekaźnik. Root bez dzieci działa jak zwykły węzeł Wi-Fi | `wezel_A_root/` | tydzień 1 |
+| 1 | Węzeł drzwiowy A: RFID, kontaktron, diody zielona i czerwona. Root bez dzieci działa jak zwykły węzeł Wi-Fi | `wezel_A_root/` | tydzień 1 |
 | 2 | Węzeł B + przekazywanie przez root | `wezel_B/` | tydzień 2 |
 
 W `main/main.c` części **GOTOWE** są już napisane zgodnie z kontraktem: konfiguracja mesh ze stałym rootem, MQTT z Last Will, formaty JSON, przekazywanie z mesh na MQTT, przerwanie kontaktronu, obsługa RC522. Ty piszesz funkcje **TODO**. Każda ma w komentarzu listę kroków.
@@ -39,7 +39,9 @@ Za pierwszym razem `idf.py build` pobierze bibliotekę czytnika `abobija/rc522` 
 
 ## Na co uważać
 - **Kontaktron MC-38:** magnes przy czujniku daje styk zwarty, czyli LOW przy pull-upie = zamknięte. HIGH = otwarte.
-- **Przekaźnik:** wiele modułów załącza się stanem LOW. Sprawdź swój i dopasuj `zwora()`.
+- **Diody zamiast przekaźnika i zwory:** zielona na GPIO 5 (`zwora()`, świeci 5 s po `otworz`), czerwona na GPIO 6 (`odmowa()`, 3 s). Każda przez rezystor 220-330 Ω do GND. Drzwi udaje kontaktron albo przycisk.
+- **Kontaktrony:** mamy jeden (jest u Błażeja w wiacie C), więc w A i B użyj przycisków albo przewodu zwieranego do GND. Zwarte = LOW = drzwi zamknięte, rozwarte = otwarte - działa tak samo jak MC-38.
+- **Trzecie ESP32 (przekaźnik mesh):** to węzeł B bez czujników. Żeby było widać dwa skoki, węzeł B nie może słyszeć roota (różne pomieszczenia) albo w kodzie B trzeba wskazać przekaźnik jako stałego rodzica.
 - **Mesh:** kanał 6, taki sam jak `PBL3-IoT`. Root jest stały, więc węzeł B nigdy nie połączy się z Wi-Fi bramy bezpośrednio. Dzięki temu na demo zawsze widać drogę przez root.
 - W zadaniach FreeRTOS używaj `vTaskDelay`, nie aktywnego czekania. Nie wysyłaj MQTT z przerwania (po to jest kolejka).
 

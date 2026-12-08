@@ -31,7 +31,7 @@ HTTP_PORT = 8080                         # aplikacja www na serwerze
 
 # ---------------- Identyfikatory węzłów ----------------
 ID_BRAMA_A = "A-brama"
-ID_DRZWI_A = "A-drzwi-01"                # ESP32 nr 1 - RFID + kontaktron + przekaźnik ORAZ root sieci mesh (Tabela 16)
+ID_DRZWI_A = "A-drzwi-01"                # ESP32 nr 1 - RFID + kontaktron + zwora (w prototypie dioda) ORAZ root sieci mesh (Tabela 16)
 ID_WIZJA_A = "A-wizja-01"                # RPi 4 nr 2 - kamera + PIR
 ID_WEZEL_B = "B-wezel-01"                # ESP32 nr 2 - węzeł rowerowni B (tylko mesh, przez root)
 ID_LORA_C = "C-lora-01"                  # ESP32 + LoRa-E5 mini - wiata C

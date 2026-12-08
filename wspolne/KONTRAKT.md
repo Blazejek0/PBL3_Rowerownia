@@ -29,7 +29,7 @@ Ten plik ustala, **co i w jakim formacie** moduły wysyłają między sobą. Jak
 |---|---|---|---|
 | RPi 4 nr 1: brama, broker, odbiornik LoRa (wątek bramy) | `A-brama`, `A-lora-rx` | Błażej | Ethernet (lab), Wi-Fi `PBL3-IoT` (AP), VPN |
 | ESP32 + LoRa-E5 mini: wiata C | `C-lora-01` (w ramce `0x0C01`) | Błażej | LoRa |
-| ESP32 nr 1: węzeł drzwiowy A (RFID, kontaktron, przekaźnik) **i root sieci mesh** | `A-drzwi-01` | Igor | Wi-Fi + ESP-WIFI-MESH |
+| ESP32 nr 1: węzeł drzwiowy A (RFID, kontaktron, zwora - w prototypie zielona dioda) **i root sieci mesh** | `A-drzwi-01` | Igor | Wi-Fi + ESP-WIFI-MESH |
 | ESP32 nr 2: węzeł rowerowni B | `B-wezel-01` | Igor | tylko ESP-WIFI-MESH (przez root) |
 | RPi 4 nr 2: kamera + PIR | `A-wizja-01` | Kacper | Wi-Fi (stały adres 192.168.50.20) |
 | RPi nr 3: serwer i aplikacja | `serwer` | Kacper | Ethernet (lab), VPN |
@@ -80,7 +80,7 @@ Pola z „(opc.)” można pominąć. Innych pól nie dodajemy bez zmiany kontra
 ```json
 {"wezel":"A-drzwi-01","karta":"04A1B2C3","decyzja":"otworz","osoba":"Jan Kowalski","czas":1764340000}
 ```
-`decyzja`: `otworz` | `odmowa`. Przy odmowie `osoba` = `""`. Węzeł po decyzji `otworz` sam załącza przekaźnik zwory na 5 s i **nie odsyła** niczego poza późniejszą zmianą drzwi/stan.
+`decyzja`: `otworz` | `odmowa`. Przy odmowie `osoba` = `""`. Węzeł po decyzji `otworz` sam otwiera zworę na 5 s (w prototypie: zielona dioda; przy `odmowa` czerwona) i **nie odsyła** niczego poza późniejszą zmianą drzwi/stan.
 
 **3. `drzwi/stan`**
 ```json
