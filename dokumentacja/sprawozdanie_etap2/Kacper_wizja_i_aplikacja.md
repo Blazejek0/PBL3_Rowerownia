@@ -152,6 +152,7 @@ Sprawdzono stronę oraz wszystkie odczyty API w aktywnym wdrożeniu. Test alarmo
 - [x] Węzeł online/offline, Last Will po odłączeniu tunelu i wznowienie transmisji po przywróceniu tunelu i restarcie Mosquitto.
 - [x] Autotest i walidacja wiadomości MQTT wersji 1.2.
 - [x] Wdrożenie serwera na drugiej Pi, autostart usług oraz test zdjęcia od kamery do panelu na dwóch urządzeniach.
+- [x] Zatrzymanie procesu wizji sygnałem SIGTERM przy niedostępnym brokerze i ponowne otwarcie kamery.
 - [ ] Kalibracja i pomiar skuteczności detekcji zajęcia i zwolnienia rzeczywistego miejsca parkingowego.
 - [ ] Sprawdzenie z fizycznym PIR oraz pomiar opóźnień i skuteczności na infrastrukturze grupy.
 

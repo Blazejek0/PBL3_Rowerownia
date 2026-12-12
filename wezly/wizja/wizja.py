@@ -113,6 +113,7 @@ class Wizja:
         self.ponow_miejsca = threading.Event()
         self.start_czas = time.monotonic()
         self.ostatnia_klatka = None
+        self.zatrzymanie_zadane = False
         self.koniec = threading.Event()
         self.klatka_gotowa = threading.Lock()
         self.alarmy = queue.Queue(maxsize=16)
@@ -339,7 +340,7 @@ class Wizja:
         wyslana_klatka = None
         nastepna_detekcja = 0
         nastepny_status = time.monotonic() + config.STATUS_CO_S
-        while not self.koniec.is_set():
+        while not self.zatrzymanie_zadane and not self.koniec.is_set():
             if not proces.is_alive():
                 raise RuntimeError(f"proces detekcji zakończył się (kod {proces.exitcode})")
             chwila = time.monotonic()
@@ -374,6 +375,10 @@ class Wizja:
                     self.wyslij_status()
                 nastepny_status = chwila + config.STATUS_CO_S
             self.koniec.wait(max(0, KLATKA_CO_S - (time.monotonic() - chwila)))
+
+    def zadaj_zatrzymanie(self, *_):
+        # Obsługa sygnału może przerwać wątek wewnątrz Event.wait().
+        self.zatrzymanie_zadane = True
 
     def start(self):
         ctx = mp.get_context("spawn")
@@ -436,7 +441,7 @@ if __name__ == "__main__":
     linie_od_razu()
     try:
         wizja = Wizja(ap.parse_args())
-        signal.signal(signal.SIGTERM, lambda *_: wizja.koniec.set())
+        signal.signal(signal.SIGTERM, wizja.zadaj_zatrzymanie)
         wizja.start()
     except KeyboardInterrupt:
         print("\nKoniec.")
