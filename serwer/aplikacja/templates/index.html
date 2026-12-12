@@ -3,74 +3,451 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inteligentna rowerownia - panel</title>
-<!--
-  STRONA - Kacper. Dane tylko z API serwera (opis w serwer.py), odświeżanie co 2 s.
-  Pokazać (PODZIAL.md, "zrobione"):
-    1. dla A, B, C: wolne / liczba miejsc, stan drzwi, liczba alarmów z 24 h      <- /api/stan
-    2. lista alarmów (czas, rowerownia, typ, opis) + miniatura zdjęcia, gdy zdjecie=1  <- /api/alarmy, /zdjecie/<id>
-    3. węzły: online/offline (kolor + napis), RSSI, SNR (LoRa), skoki (mesh)       <- /api/wezly
-    4. formularz kart: lista UID + osoba, zapis POST /api/karty
-  "null" w stanie = brak danych -> pokaż "-", nie "null".
-  Czas w API to sekundy Unix: new Date(czas * 1000).toLocaleString("pl-PL").
-  Docelowo zamiast odpytywania co 2 s: WebSocket (Mosquitto listener websockets) - opcjonalnie.
--->
+<title>Panel operatorski · Inteligentna rowerownia</title>
+<link rel="icon" href="data:,">
 <style>
-  body { font-family: system-ui, sans-serif; margin: 24px; background: #f6f7f9; color: #1d2733; }
-  h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 28px; }
-  .karty { display: flex; gap: 16px; flex-wrap: wrap; }
-  .karta { background: #fff; border-radius: 10px; padding: 16px 20px; min-width: 200px; box-shadow: 0 1px 3px #0002; }
-  .duza { font-size: 34px; font-weight: 700; }
-  .online { color: #1a7f37; } .offline { color: #c62828; }
-  table { border-collapse: collapse; background: #fff; width: 100%; }
-  td, th { padding: 6px 10px; border-bottom: 1px solid #e3e6ea; text-align: left; font-size: 14px; }
-  img.mini { height: 60px; border-radius: 4px; }
+  :root {
+    color-scheme: light;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: #172a26;
+    background: #f0f4f1;
+    --ink: #172a26;
+    --muted: #52635c;
+    --line: #dce5df;
+    --green: #17684d;
+    --danger: #a73136;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  button, input { font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .58; }
+  :focus-visible { outline: 3px solid #007b66; outline-offset: 3px; }
+  .top { background: #132d25; color: #f2faf4; }
+  .width { width: min(1200px, calc(100% - 64px)); margin-inline: auto; }
+  .top .width { min-height: 80px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 650; }
+  .brand-mark { width: 11px; height: 11px; background: #a5e1b5; border-radius: 3px; transform: rotate(45deg); }
+  .connection { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #d2e7db; }
+  .connection::before, .status::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .connection[data-state="ok"] { color: #a5e1b5; }
+  .connection[data-state="error"] { color: #ffb6b7; }
+  main { padding-block: 36px 64px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(29px, 4vw, 42px); letter-spacing: -.045em; line-height: 1.15; font-weight: 690; }
+  h2 { font-size: 20px; letter-spacing: -.025em; font-weight: 680; }
+  h3 { font-size: 15px; font-weight: 650; }
+  .heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 24px; }
+  .timestamp, .muted, .empty { color: var(--muted); font-size: 13px; }
+  .rooms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .room, .panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
+  .room { padding: 20px; }
+  .room-header, .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .room-number { margin-block: 18px 4px; font-weight: 680; color: var(--green); font-size: 43px; letter-spacing: -.055em; font-variant-numeric: tabular-nums; line-height: 1; }
+  .room-number span { color: var(--muted); font-size: 23px; font-weight: 520; letter-spacing: -.03em; }
+  .meter { height: 5px; background: #e8efea; border-radius: 20px; overflow: hidden; margin-block: 15px 16px; }
+  .meter > span { display: block; height: 100%; background: #3b986c; }
+  .room-alarm { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #edf1ed; padding-top: 12px; font-size: 13px; }
+  .room-alarm strong { font-variant-numeric: tabular-nums; }
+  .room-alarm .active { color: var(--danger); }
+  .status { display: inline-flex; align-items: center; gap: 6px; border-radius: 22px; background: #edf2ef; color: var(--muted); padding: 4px 8px; font-size: 11px; font-weight: 650; white-space: nowrap; }
+  .status::before { width: 6px; height: 6px; }
+  .status.ok { background: #e6f4eb; color: #166344; }
+  .status.warn { background: #fff0db; color: #855017; }
+  .status.error { background: #f9e9e9; color: var(--danger); }
+  .panels { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); align-items: start; gap: 16px; margin-top: 20px; }
+  .panel-header { padding: 17px 19px; min-height: 62px; }
+  .panel-header p, .form-feedback { font-size: 13px; }
+  .table-scroll { overflow: auto; max-height: 455px; border-top: 1px solid var(--line); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; font-size: 13px; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid #edf1ed; vertical-align: middle; }
+  th { position: sticky; top: 0; z-index: 1; background: #f6f9f6; color: #3f564d; font-weight: 650; white-space: nowrap; }
+  td:first-child, th:first-child { padding-left: 19px; }
+  td:last-child, th:last-child { padding-right: 19px; }
+  tr:last-child td { border-bottom: 0; }
+  .alarm-type { display: block; font-weight: 620; margin-bottom: 3px; }
+  .alarm-desc { color: var(--muted); overflow-wrap: anywhere; }
+  .nowrap, .metric, .uid { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .uid { font-family: ui-monospace, Consolas, monospace; }
+  .node-name { font-weight: 620; overflow-wrap: anywhere; }
+  .thumb { display: block; padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #edf2ef; }
+  .thumb img { display: block; width: 57px; height: 42px; object-fit: cover; }
+  .cards { margin-top: 16px; }
+  .card-form { padding: 16px 19px 19px; border-top: 1px solid var(--line); }
+  .card-fields { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+  label { display: grid; gap: 5px; flex: 1 1 165px; min-width: 0; font-size: 13px; font-weight: 620; }
+  input { min-width: 0; border: 1px solid #bacac0; border-radius: 7px; color: var(--ink); padding: 8px 10px; height: 37px; background: white; }
+  .button { border: 1px solid #acc1b4; border-radius: 7px; background: #fff; color: var(--green); min-height: 37px; padding: 7px 12px; font-size: 13px; font-weight: 650; }
+  .button.primary { border-color: var(--green); background: var(--green); color: #fff; }
+  .button.small { min-height: 30px; padding: 4px 7px; margin-right: 5px; }
+  .button.danger { color: var(--danger); }
+  .button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px currentColor; }
+  .save-area { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .form-feedback { color: var(--muted); }
+  .form-feedback.error { color: var(--danger); }
+  dialog { max-width: min(90vw, 860px); border: 0; border-radius: 14px; padding: 15px; box-shadow: 0 10px 49px #152b2680; }
+  dialog::backdrop { background: #14251ec7; }
+  dialog img { display: block; width: 100%; max-height: 75vh; object-fit: contain; margin-top: 10px; }
+  .empty { padding: 16px 19px; }
+  @media (max-width: 990px) {
+    .panels { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .width { width: calc(100% - 30px); }
+    .top .width { min-height: 65px; gap: 9px; }
+    .brand { font-size: 13px; gap: 8px; }
+    .connection { font-size: 11px; gap: 5px; }
+    main { padding-top: 24px; }
+    .heading { flex-direction: column; gap: 6px; margin-bottom: 17px; }
+    .rooms { grid-template-columns: 1fr; gap: 10px; }
+    .room { padding: 16px; }
+    .room-number { margin-top: 12px; font-size: 35px; }
+  }
 </style>
 </head>
 <body>
-<h1>Inteligentna rowerownia</h1>
+<header class="top">
+  <div class="width">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Inteligentna rowerownia</div>
+    <div class="connection" id="polaczenie" role="status">Łączenie z serwerem</div>
+  </div>
+</header>
+<main class="width">
+  <div class="heading">
+    <h1>Panel operatorski</h1>
+    <span class="timestamp" id="odczyt"></span>
+  </div>
+  <div class="rooms" id="rowerownie" aria-label="Stan rowerowni"></div>
 
-<h2>Rowerownie</h2>
-<div class="karty" id="rowerownie"></div>
+  <div class="panels">
+    <section class="panel" aria-labelledby="alarmy-naglowek">
+      <div class="panel-header"><h2 id="alarmy-naglowek">Alarmy</h2><p class="muted" id="alarmy-liczba"></p></div>
+      <div class="table-scroll">
+        <table aria-labelledby="alarmy-naglowek">
+          <thead><tr><th scope="col">Czas</th><th scope="col">Rowerownia</th><th scope="col">Zdarzenie</th><th scope="col">Zdjęcie</th></tr></thead>
+          <tbody id="alarmy"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="wezly-naglowek">
+      <div class="panel-header"><h2 id="wezly-naglowek">Urządzenia</h2><p class="muted" id="wezly-liczba"></p></div>
+      <div class="table-scroll">
+        <table aria-labelledby="wezly-naglowek">
+          <thead><tr><th scope="col">Węzeł</th><th scope="col">Stan</th><th scope="col">RSSI</th><th scope="col">SNR</th><th scope="col">Skoki</th></tr></thead>
+          <tbody id="wezly"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 
-<h2>Alarmy</h2>
-<table><thead><tr><th>Czas</th><th>Rowerownia</th><th>Typ</th><th>Opis</th><th>Zdjęcie</th></tr></thead>
-<tbody id="alarmy"></tbody></table>
+  <section class="panel cards" aria-labelledby="karty-naglowek">
+    <div class="panel-header"><h2 id="karty-naglowek">Karty RFID</h2><p class="muted" id="karty-liczba"></p></div>
+    <div class="table-scroll">
+      <table aria-labelledby="karty-naglowek">
+        <thead><tr><th scope="col">UID</th><th scope="col">Osoba</th><th scope="col">Działania</th></tr></thead>
+        <tbody id="karty"></tbody>
+      </table>
+    </div>
+    <form class="card-form" id="formularz-kart">
+      <div class="card-fields">
+        <label>UID karty<input id="uid" required maxlength="30" placeholder="04A1B2C3" autocomplete="off" spellcheck="false"></label>
+        <label>Osoba<input id="osoba" required autocomplete="off"></label>
+        <button class="button" type="submit" id="dodaj" disabled>Dodaj kartę</button>
+        <button class="button" type="button" id="anuluj" hidden>Anuluj edycję</button>
+      </div>
+      <div class="save-area">
+        <button type="button" class="button primary" id="zapisz" disabled>Zapisz listę kart</button>
+        <span class="form-feedback" id="wynik-kart" role="status"></span>
+      </div>
+    </form>
+  </section>
+</main>
 
-<h2>Węzły</h2>
-<table><thead><tr><th>Węzeł</th><th>Stan</th><th>RSSI</th><th>SNR</th><th>Skoki</th></tr></thead>
-<tbody id="wezly"></tbody></table>
-
-<h2>Karty uprawnione</h2>
-<div id="karty"><!-- TODO: formularz --></div>
+<dialog id="podglad" aria-labelledby="tytul-zdjecia">
+  <div class="panel-header">
+    <h2 id="tytul-zdjecia">Zdjęcie alarmowe</h2>
+    <form method="dialog"><button class="button">Zamknij</button></form>
+  </div>
+  <img id="duze-zdjecie" alt="Klatka z kamery w chwili alarmu">
+</dialog>
 
 <script>
-const pobierz = async (url) => (await fetch(url)).json();
-const czas = (s) => s ? new Date(s * 1000).toLocaleString("pl-PL") : "-";
+"use strict";
+const znajdz = (id) => document.getElementById(id);
+const brak = "—";
+const rodzaje = new Map([
+  ["otwarcie_bez_karty", "Otwarcie bez karty"],
+  ["drzwi_otwarte_dlugo", "Drzwi otwarte zbyt długo"],
+  ["wiata_otwarta", "Otwarcie wiaty"],
+  ["sabotaz", "Sabotaż"],
+  ["wezel_offline", "Urządzenie offline"],
+  ["lora_zly_podpis", "Nieprawidłowy podpis LoRa"]
+]);
+const datownik = new Intl.DateTimeFormat("pl-PL", {dateStyle: "short", timeStyle: "medium"});
+const zegar = new Intl.DateTimeFormat("pl-PL", {timeStyle: "medium"});
+const migawki = new Map();
+const karty = new Map();
+let gotoweKarty = false;
+let zmienionoKarty = false;
+let zapisKarty = false;
+let edycja = null;
+let wersjaKart = 0;
+
+function element(tag, tekst, klasa) {
+  const wezel = document.createElement(tag);
+  if (tekst !== undefined) wezel.textContent = tekst;
+  if (klasa) wezel.className = klasa;
+  return wezel;
+}
+
+function status(tekst, klasa = "") {
+  return element("span", tekst, ["status", klasa].filter(Boolean).join(" "));
+}
+
+function odmien(n, pojedyncza, mnoga, pozostale) {
+  if (n === 1) return pojedyncza;
+  return [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? mnoga : pozostale;
+}
+
+function pustyWiersz(tekst, kolumny) {
+  const wiersz = element("tr");
+  const komorka = element("td", tekst, "empty");
+  komorka.colSpan = kolumny;
+  wiersz.append(komorka);
+  return wiersz;
+}
 
 function rysujRowerownie(stan) {
-  // TODO: dla każdej rowerowni z obiektu stan ({"A": {...}, ...}) karta .karta:
-  //       nazwa, .duza "wolne / liczba", drzwi, alarmy_24h
+  const kartyRowerowni = ["A", "B", "C"].map((id) => {
+    const dane = stan[id] ?? {};
+    const karta = element("article", undefined, "room");
+    const header = element("div", undefined, "room-header");
+    const drzwi = dane.drzwi === "otwarte" ? status("Drzwi otwarte", "warn")
+      : dane.drzwi === "zamkniete" ? status("Drzwi zamknięte", "ok") : status("Brak stanu drzwi");
+    header.append(element("h3", "Rowerownia " + id), drzwi);
+    const liczba = element("p", dane.wolne ?? brak, "room-number");
+    liczba.append(element("span", " / " + (dane.liczba ?? brak)));
+    const meter = element("div", undefined, "meter");
+    meter.setAttribute("aria-hidden", "true");
+    const wypelnienie = element("span");
+    wypelnienie.style.width = (dane.liczba > 0 && dane.wolne != null
+      ? Math.min(100, 100 * dane.wolne / dane.liczba) : 0) + "%";
+    meter.append(wypelnienie);
+    const alarmy = element("p", undefined, "room-alarm");
+    alarmy.append(element("span", "Alarmy w ostatnich 24 h"),
+      element("strong", dane.alarmy_24h ?? brak, dane.alarmy_24h > 0 ? "active" : ""));
+    karta.append(header, liczba, element("p", "Wolne miejsca / wszystkie", "muted"), meter, alarmy);
+    return karta;
+  });
+  znajdz("rowerownie").replaceChildren(...kartyRowerowni);
 }
 
 function rysujAlarmy(alarmy) {
-  // TODO: wiersze tabeli; zdjecie=1 -> <img class="mini" src="/zdjecie/ID"> (klik = pełny rozmiar)
+  const dialog = znajdz("podglad");
+  const wiersze = alarmy.map((a) => {
+    const czas = a.czas ? datownik.format(a.czas * 1000) : brak;
+    const wiersz = element("tr");
+    const opis = element("td");
+    opis.append(element("span", rodzaje.get(a.typ) ?? a.typ ?? brak, "alarm-type"),
+      element("span", a.opis ?? "", "alarm-desc"));
+    const foto = element("td", brak);
+    if (a.zdjecie) {
+      const url = "/zdjecie/" + encodeURIComponent(a.id);
+      const miniatura = element("img");
+      miniatura.src = url;
+      miniatura.alt = "";
+      miniatura.loading = "lazy";
+      const otworz = element("button", undefined, "thumb");
+      otworz.type = "button";
+      otworz.setAttribute("aria-label", "Otwórz zdjęcie alarmowe z " + czas);
+      otworz.append(miniatura);
+      otworz.addEventListener("click", () => {
+        znajdz("duze-zdjecie").src = url;
+        znajdz("tytul-zdjecia").textContent = "Zdjęcie alarmowe · " + a.rowerownia;
+        dialog.showModal();
+      });
+      foto.replaceChildren(otworz);
+    }
+    wiersz.append(element("td", czas, "nowrap"), element("td", a.rowerownia ?? brak), opis, foto);
+    return wiersz;
+  });
+  znajdz("alarmy").replaceChildren(...(wiersze.length ? wiersze : [pustyWiersz("Brak alarmów.", 4)]));
+  znajdz("alarmy-liczba").textContent = alarmy.length
+    ? alarmy.length + " " + odmien(alarmy.length, "alarm", "alarmy", "alarmów") : "";
 }
 
 function rysujWezly(wezly) {
-  // TODO: wiersze z klasą .online / .offline
+  const wiersze = wezly.map((w) => {
+    const wiersz = element("tr");
+    const stan = element("td");
+    stan.append(w.stan === "online" ? status("Online", "ok")
+      : w.stan === "offline" ? status("Offline", "error") : status("Brak danych"));
+    wiersz.append(element("td", w.wezel, "node-name"), stan,
+      element("td", w.rssi != null ? w.rssi + " dBm" : brak, "metric"),
+      element("td", w.snr != null ? w.snr + " dB" : brak, "metric"),
+      element("td", w.skoki ?? brak, "metric"));
+    return wiersz;
+  });
+  znajdz("wezly").replaceChildren(...(wiersze.length ? wiersze : [pustyWiersz("Brak danych z urządzeń.", 5)]));
+  znajdz("wezly-liczba").textContent = wezly.length
+    ? wezly.filter((w) => w.stan === "online").length + " / " + wezly.length + " online" : "";
 }
 
-async function odswiez() {
-  try {
-    rysujRowerownie(await pobierz("/api/stan"));
-    rysujAlarmy(await pobierz("/api/alarmy"));
-    rysujWezly(await pobierz("/api/wezly"));
-  } catch (e) { console.log("Brak połączenia z serwerem", e); }
+function renderuj(nazwa, dane, funkcja) {
+  const zapis = JSON.stringify(dane);
+  if (migawki.get(nazwa) === zapis) return;
+  funkcja(dane);
+  migawki.set(nazwa, zapis);
 }
+
+async function pobierz(url, opcje = {}) {
+  const odpowiedz = await fetch(url, {cache: "no-store", signal: AbortSignal.timeout(4500), ...opcje});
+  if (!odpowiedz.ok) {
+    const tresc = await odpowiedz.json().catch(() => ({}));
+    throw new Error(tresc.blad ?? "Błąd serwera HTTP " + odpowiedz.status + ".");
+  }
+  return odpowiedz.json();
+}
+
+let odswiezanie = false;
+async function odswiez() {
+  if (odswiezanie) return;
+  odswiezanie = true;
+  const stanLacza = znajdz("polaczenie");
+  try {
+    const wersjaOdczytuKart = wersjaKart;
+    const odczytKart = !zmienionoKarty && !zapisKarty && edycja === null;
+    const [stan, alarmy, wezly, daneKart] = await Promise.all([
+      pobierz("/api/stan"), pobierz("/api/alarmy"), pobierz("/api/wezly"),
+      odczytKart ? pobierz("/api/karty") : null
+    ]);
+    renderuj("rowerownie", stan, rysujRowerownie);
+    renderuj("alarmy", alarmy, rysujAlarmy);
+    renderuj("wezly", wezly, rysujWezly);
+    if (daneKart && wersjaOdczytuKart === wersjaKart && edycja === null) {
+      const wpisy = Object.entries(daneKart);
+      if (!gotoweKarty || wpisy.length !== karty.size || wpisy.some(([uid, osoba]) => karty.get(uid) !== osoba)) {
+        karty.clear();
+        for (const [uid, osoba] of wpisy) karty.set(uid, osoba);
+        gotoweKarty = true;
+        rysujKarty();
+      }
+    }
+    stanLacza.textContent = "Połączono z serwerem";
+    stanLacza.dataset.state = "ok";
+    znajdz("odczyt").textContent = "Ostatni odczyt " + zegar.format(new Date());
+  } catch {
+    stanLacza.textContent = "Brak połączenia z serwerem";
+    stanLacza.dataset.state = "error";
+  } finally {
+    odswiezanie = false;
+  }
+}
+
+function komunikatKarty(tekst, blad = false) {
+  const wynik = znajdz("wynik-kart");
+  wynik.textContent = tekst;
+  wynik.classList.toggle("error", blad);
+}
+
+function przyciskKarty(tekst, akcja, dodatkowaKlasa = "") {
+  const button = element("button", tekst, "button small " + dodatkowaKlasa);
+  button.type = "button";
+  button.disabled = zapisKarty;
+  button.addEventListener("click", akcja);
+  return button;
+}
+
+function resetFormularza() {
+  edycja = null;
+  znajdz("formularz-kart").reset();
+  znajdz("dodaj").textContent = "Dodaj kartę";
+  znajdz("anuluj").hidden = true;
+}
+
+function rysujKarty() {
+  const wpisy = [...karty].sort(([a], [b]) => a.localeCompare(b));
+  const wiersze = wpisy.map(([uid, osoba]) => {
+    const wiersz = element("tr");
+    const akcje = element("td");
+    akcje.append(przyciskKarty("Edytuj", () => {
+      edycja = uid;
+      znajdz("uid").value = uid;
+      znajdz("osoba").value = osoba;
+      znajdz("dodaj").textContent = "Zatwierdź edycję";
+      znajdz("anuluj").hidden = false;
+      znajdz("osoba").focus();
+    }), przyciskKarty("Usuń", () => {
+      karty.delete(uid);
+      if (edycja === uid) resetFormularza();
+      wersjaKart += 1;
+      zmienionoKarty = true;
+      rysujKarty();
+      komunikatKarty("Usuń kartę z systemu, zapisując listę.");
+    }, "danger"));
+    wiersz.append(element("td", uid, "uid"), element("td", osoba), akcje);
+    return wiersz;
+  });
+  znajdz("karty").replaceChildren(...(wiersze.length ? wiersze
+    : [pustyWiersz(gotoweKarty ? "Brak uprawnionych kart." : "Odczyt listy kart…", 3)]));
+  znajdz("karty-liczba").textContent = gotoweKarty
+    ? wpisy.length + " " + odmien(wpisy.length, "karta", "karty", "kart") : "";
+  znajdz("dodaj").disabled = !gotoweKarty || zapisKarty;
+  znajdz("zapisz").disabled = !zmienionoKarty || zapisKarty;
+}
+
+znajdz("anuluj").addEventListener("click", resetFormularza);
+znajdz("formularz-kart").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!gotoweKarty || zapisKarty) return;
+  const uid = znajdz("uid").value.toUpperCase().replaceAll(" ", "");
+  const osoba = znajdz("osoba").value.trim();
+  if (!/^[0-9A-F]{8,20}$/.test(uid) || !osoba) {
+    komunikatKarty("Podaj UID (8–20 cyfr szesnastkowych) i nazwę osoby.", true);
+    return;
+  }
+  if (karty.has(uid) && uid !== edycja) {
+    komunikatKarty("Karta z tym UID już znajduje się na liście.", true);
+    return;
+  }
+  if (edycja !== null) karty.delete(edycja);
+  karty.set(uid, osoba);
+  wersjaKart += 1;
+  zmienionoKarty = true;
+  resetFormularza();
+  rysujKarty();
+  komunikatKarty("Zmiany gotowe do zapisania.");
+});
+
+znajdz("zapisz").addEventListener("click", async () => {
+  if (zapisKarty) return;
+  zapisKarty = true;
+  rysujKarty();
+  komunikatKarty("Zapisywanie listy…");
+  try {
+    const zapisane = await pobierz("/api/karty", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(Object.fromEntries(karty))
+    });
+    karty.clear();
+    for (const [uid, osoba] of Object.entries(zapisane)) karty.set(uid, osoba);
+    zmienionoKarty = false;
+    komunikatKarty("Lista kart zapisana.");
+  } catch (e) {
+    komunikatKarty(e.message, true);
+  } finally {
+    zapisKarty = false;
+    rysujKarty();
+  }
+});
+
+rysujRowerownie({});
+rysujKarty();
+znajdz("alarmy").replaceChildren(pustyWiersz("Odczyt alarmów…", 4));
+znajdz("wezly").replaceChildren(pustyWiersz("Odczyt urządzeń…", 5));
 odswiez();
 setInterval(odswiez, 2000);
-// TODO: karty - GET /api/karty przy starcie, zapis: fetch("/api/karty", {method:"POST", body: JSON.stringify(obiekt)})
 </script>
 </body>
 </html>
