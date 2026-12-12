@@ -19,7 +19,7 @@ flowchart LR
     S <-->|REST i JPEG| U["Panel operatorski"]
 ~~~
 
-Na stanowisku testowym jeden Mosquitto na Windowsie obsługiwał obie strony komunikacji. Raspberry Pi korzystało z odwrotnego tunelu SSH. W instalacji docelowej Pi wysyła na broker bramy, a serwer odbiera wiadomości przez istniejący most MQTT.
+W pierwszym przebiegu testowym jeden Mosquitto na Windowsie obsługiwał obie strony komunikacji. Raspberry Pi korzystało z odwrotnego tunelu SSH. W instalacji docelowej Pi wysyła na broker bramy, a serwer odbiera wiadomości przez istniejący most MQTT.
 
 ## Węzeł wizyjny
 
@@ -112,7 +112,32 @@ Pomiar 12.12.2026 na Raspberry Pi 4 (2 GB RAM, Raspberry Pi Camera Module 2 z IM
 | Walidator kontraktu 1.2 | 63 OK, 0 uwag, 0 błędów | Osobny subskrybent podczas pełnego przebiegu, obejmuje ponownie otrzymane wiadomości |
 | Skuteczność wykrywania zajętości na stanowisku | Do zmierzenia | W kontrolowanym teście logiki stref wykrycie wejścia i wyjścia zasymulowano ramkami o znanych współrzędnych |
 
-Wszystkie czasy dotyczą 12.12.2026 i stanowiska testowego. Plik `zasoby.csv` zawiera przebieg próbkowania. `wizja-integracja.log` zawiera czasy detekcji i potwierdzeń MQTT dla zdjęć. W raporcie policzono CPU i RAM w przedziale 20–70 s, obejmującym pracę po rozgrzaniu modelu i przed zamknięciem procesu.
+Czasy z tej tabeli dotyczą pierwszego stanowiska testowego z Windows z 12.12.2026. Plik `zasoby.csv` zawiera przebieg próbkowania. `wizja-integracja.log` zawiera czasy detekcji i potwierdzeń MQTT dla zdjęć. W raporcie policzono CPU i RAM w przedziale 20–70 s, obejmującym pracę po rozgrzaniu modelu i przed zamknięciem procesu.
+
+## Wdrożenie i integracja na dwóch Raspberry Pi
+
+13.12.2026 uruchomiono backend i panel na Raspberry Pi 4 pełniącym rolę serwera centralnego. Urządzenie pracuje pod Debianem 13 ARM64 z Pythonem 3.13.5. Mosquitto 2.0.21 pochodzi z pakietu Debiana, Flask 3.1.3 i Paho MQTT 2.2.0 są w środowisku użytkownika. Na serwerze włączono autostart usług `pbl3-mosquitto.service` i `pbl3-serwer.service` przez systemd użytkownika. Dane SQLite i zdjęcia są w `~/.local/share/pbl3-serwer/dane`, a dane brokera w `~/.local/share/pbl3-mosquitto/dane`.
+
+Broker nasłuchuje na `127.0.0.1:1883`, a panel na `127.0.0.1:8080`. Aby otworzyć panel z komputera operatora, utrzymaj połączenie SSH i otwórz `http://127.0.0.1:28080/`. W poleceniu podstaw adres urządzenia pełniącego rolę serwera.
+
+~~~powershell
+ssh -N -L 127.0.0.1:28080:127.0.0.1:8080 pi@ADRES_SERWERA
+~~~
+
+Sprawdź stan usług na serwerze.
+
+~~~bash
+systemctl --user is-active pbl3-mosquitto.service pbl3-serwer.service
+systemctl --user is-enabled pbl3-mosquitto.service pbl3-serwer.service
+~~~
+
+Sprawdzono stronę oraz wszystkie odczyty API w aktywnym wdrożeniu. Test alarmowy uruchomiono z osobną instancją brokera i bazy, żeby zachować osobne dane testowe. Fizyczna kamera IMX219 na Pi wizyjnym odpowiedziała na alarm symulatora bramy. Serwer zapisał zdjęcie i metadane alarmu, a Chrome wczytał i otworzył zdjęcie 640×480. Między urządzeniami wykorzystano przekierowania SSH. Docelowy most komunikacyjny grupy przez WireGuard pozostaje do podłączenia na tym stanowisku.
+
+| Sprawdzenie na dwóch Pi | Wynik |
+|---|---:|
+| Alarm odebrany przez subskrybenta MQTT → JPEG odebrany przez tego subskrybenta | 0,083 s |
+| Rozmiar zdjęcia z IMX219 | 35 628 B |
+| Walidator kontraktu 1.2 | 12 OK, 0 uwag, 0 błędów |
 
 ## Stan testów
 
@@ -126,6 +151,7 @@ Wszystkie czasy dotyczą 12.12.2026 i stanowiska testowego. Plik `zasoby.csv` za
 - [x] Dodanie, edycja i usunięcie karty w panelu. Właściwy kod bramy potwierdził decyzję `otworz` po dodaniu i `odmowa` po usunięciu karty. Użył odizolowanego pliku kart.
 - [x] Węzeł online/offline, Last Will po odłączeniu tunelu i wznowienie transmisji po przywróceniu tunelu i restarcie Mosquitto.
 - [x] Autotest i walidacja wiadomości MQTT wersji 1.2.
+- [x] Wdrożenie serwera na drugiej Pi, autostart usług oraz test zdjęcia od kamery do panelu na dwóch urządzeniach.
 - [ ] Kalibracja i pomiar skuteczności detekcji zajęcia i zwolnienia rzeczywistego miejsca parkingowego.
 - [ ] Sprawdzenie z fizycznym PIR oraz pomiar opóźnień i skuteczności na infrastrukturze grupy.
 
