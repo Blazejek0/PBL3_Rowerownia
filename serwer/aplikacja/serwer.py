@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS zdarzenia (czas INTEGER, rowerownia TEXT, temat TEXT,
 CREATE TABLE IF NOT EXISTS karty   (uid TEXT PRIMARY KEY, osoba TEXT);
 CREATE TABLE IF NOT EXISTS metadane (klucz TEXT PRIMARY KEY);
 CREATE INDEX IF NOT EXISTS zdarzenia_zrodlo ON zdarzenia (rowerownia, temat, czas);
+CREATE INDEX IF NOT EXISTS alarmy_czas ON alarmy (czas);
 """
 
 
@@ -222,7 +223,18 @@ def strona():
 
 @app.get("/api/stan")
 def api_stan():
-    return jsonify({w["rowerownia"]: json.loads(w["json"]) for w in baza.zapytaj("SELECT * FROM stan")})
+    koniec = teraz()
+    wiersze = baza.zapytaj("""
+        SELECT stan.rowerownia, stan.json, coalesce(liczniki.n, 0) AS alarmy_24h
+        FROM stan
+        LEFT JOIN (
+            SELECT rowerownia, count(*) AS n FROM alarmy
+            WHERE typ IS NOT NULL AND czas BETWEEN ? AND ?
+            GROUP BY rowerownia
+        ) AS liczniki ON liczniki.rowerownia = stan.rowerownia
+    """, (koniec - 86_400, koniec))
+    return jsonify({w["rowerownia"]: {**json.loads(w["json"]), "alarmy_24h": w["alarmy_24h"]}
+                    for w in wiersze})
 
 
 @app.get("/api/alarmy")
