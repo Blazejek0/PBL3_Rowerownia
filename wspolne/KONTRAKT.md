@@ -1,5 +1,7 @@
-# KONTRAKT - etap 2, wersja 1.2
+# KONTRAKT - etap 2, wersja 1.3
 
+> **Zmiany w 1.3 (13.12.2026):** czujnik PIR może być podłączony do węzła drzwiowego `A-drzwi-01` - wtedy on publikuje `rowerownia/A/ruch` (pole `czas` w `ruch` jest opcjonalne, bo ESP nie zna godziny; serwer bierze czas odbioru). Nowe stałe w `config.h`: `T_A_RUCH`, `RUCH_MIN_ODSTEP_MS`. Buzzer w węźle A działa lokalnie i nie zmienia kontraktu.
+>
 > **Zmiany w 1.2 (8.12.2026):** nowy typ alarmu `drzwi_otwarte_dlugo` (F2 z etapu 1) i stała `DRZWI_OTWARTE_MAX_S` w `config.py`.
 > Formaty istniejących wiadomości bez zmian - węzły z 1.1 działają dalej.
 
@@ -59,7 +61,7 @@ Struktura: `rowerownia/<R>/<obszar>/<zdarzenie>`, gdzie `<R>` = `A`, `B` lub `C`
 | 1 | `rowerownia/A/rfid/odczyt` | A-drzwi-01 → brama | 1 | nie | przyłożenie karty (ta sama karta nie częściej niż co 2 s) |
 | 2 | `rowerownia/A/rfid/decyzja` | brama → A-drzwi-01 | 1 | nie | po każdym odczycie, w ≤ 2 s |
 | 3 | `rowerownia/<R>/drzwi/stan` | A-drzwi-01, B-wezel-01 (przez root A-drzwi-01), odbiornik LoRa (C) → brama | 1 | nie | każda zmiana stanu kontaktronu |
-| 4 | `rowerownia/A/ruch` | A-wizja-01 → brama | 1 | nie | PIR wykrył ruch, nie częściej niż co 10 s |
+| 4 | `rowerownia/A/ruch` | A-wizja-01 albo A-drzwi-01 (PIR) → brama | 1 | nie | PIR wykrył ruch, nie częściej niż co 10 s |
 | 5 | `rowerownia/<R>/miejsca` | A-wizja-01 (A), odbiornik LoRa (C) → brama, serwer | 0 | **tak** | przy zmianie i co 60 s |
 | 6 | `rowerownia/<R>/alarm` | brama → serwer, A-wizja-01 | 1 | nie | wykrycie alarmu |
 | 7 | `rowerownia/<R>/wezel/<ID>/status` | każdy węzeł → brama | 1 | **tak** | po połączeniu, co 60 s (LoRa co 5 min), Last Will `offline` |
@@ -95,6 +97,7 @@ Pola z „(opc.)” można pominąć. Innych pól nie dodajemy bez zmiany kontra
 ```json
 {"wezel":"A-wizja-01","czas":1764340000,"ruch":true}
 ```
+Z PIR podłączonego do węzła drzwiowego (od 1.3): `{"wezel":"A-drzwi-01","ruch":true}` - bez `czas`.
 
 **5. `miejsca`**
 ```json

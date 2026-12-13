@@ -81,7 +81,7 @@ SCHEMATY = [
     {
         "nazwa": "ruch",
         "wzor": r"rowerownia/(A)/ruch",
-        "pola": {"wezel": POLA_WEZEL, "czas": POLA_CZAS_W,
+        "pola": {"wezel": POLA_WEZEL, "czas": POLA_CZAS_O,      # ESP nie zna godziny - czas opcjonalny (1.3)
                  "ruch": (ZAWSZE, lambda v: v is True, "true")},
     },
     {

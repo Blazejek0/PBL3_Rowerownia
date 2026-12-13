@@ -1,12 +1,14 @@
 // =====================================================================
 //  ESP32 nr 1: WĘZEŁ DRZWIOWY ROWERNI A + ROOT SIECI ESP-WIFI-MESH - Igor
 //  (zgodnie z raportem: Tabela 16 i rozdz. 4.2 - ESP-WIFI-MESH, rozdz. 13.4 - zadania FreeRTOS)
-//  ESP-IDF 5.x, ESP32-S3. Sprzęt: RC522 (SPI), kontaktron MC-38 (lub przycisk), dioda zielona i czerwona.
+//  ESP-IDF 5.x, ESP32-S3. Sprzęt: RC522 (SPI), kontaktron MC-38 (lub przycisk), dioda zielona i czerwona,
+//  buzzer aktywny (sygnał decyzji, lokalnie) i czujnik ruchu PIR (od kontraktu 1.3).
 //  W prototypie zamiast przekaźnika i zwory: ESP32 -> dioda (zielona = otwórz, czerwona = odmowa) -> drzwi (kontaktron).
 //
 //  WYJŚCIE MQTT (KONTRAKT.md rozdz. 4) - funkcje wyslij_* są GOTOWE:
 //    rowerownia/A/rfid/odczyt               {"wezel":"A-drzwi-01","karta":"04A1B2C3"}                QoS1
 //    rowerownia/A/drzwi/stan                {"wezel":"A-drzwi-01","stan":"otwarte"}                   QoS1
+//    rowerownia/A/ruch                      {"wezel":"A-drzwi-01","ruch":true}  PIR, co najwyżej co 10 s QoS1
 //    rowerownia/A/wezel/A-drzwi-01/status   {"stan":"online","rssi":-61,"skoki":0,"czas_pracy_s":..}  QoS1 retained
 //                                           Last Will {"stan":"offline"}
 //    rowerownia/B/...                       wiadomości z węzła B przekazane z mesh (KONTRAKT.md rozdz. 6)
@@ -58,6 +60,9 @@ static const char *TAG = ID_DRZWI_A;
 #define PIN_LED_ZIELONA  5     // zielona = zwora puszcza (w prototypie zamiast przekaźnika i zwory)
 #define PIN_LED_CZERWONA 6     // czerwona = odmowa
 #define CZAS_ZWORY_MS    5000
+#define PIN_BUZZER       7     // buzzer AKTYWNY: + do GPIO 7, - do GND (1 = piszczy)
+#define PIN_PIR          14    // PIR (HC-SR501 itp.): VCC 5 V, GND, OUT -> GPIO 14 (wyjście 3,3 V)
+#define PIR_ROZGRZEWANIE_MS 30000   // PIR po włączeniu przez ok. 30 s daje fałszywe sygnały
 
 static esp_netif_t *netif_sta;
 static esp_mqtt_client_handle_t mqtt;
@@ -93,6 +98,12 @@ static void wyslij_drzwi(int otwarte)
     char b[96];
     snprintf(b, sizeof(b), "{\"wezel\":\"%s\",\"stan\":\"%s\"}", ID_DRZWI_A, otwarte ? "otwarte" : "zamkniete");
     publikuj(T_A_DRZWI, b, 1, 0);
+}
+
+static void wyslij_ruch(void)
+{
+    // bez pola "czas": ESP nie zna godziny, serwer bierze czas odbioru (kontrakt 1.3)
+    publikuj(T_A_RUCH, "{\"wezel\":\"" ID_DRZWI_A "\",\"ruch\":true}", 1, 0);
 }
 
 static void wyslij_status(void)
@@ -149,6 +160,28 @@ static SemaphoreHandle_t blokada_karty;                 // chroni dane ostatniej
 static char ostatnia_karta[2 * RC522_PICC_UID_SIZE_MAX + 1] = "";
 static int64_t czas_ostatniej_karty_ms = -KARTA_POWTORKA_MS;
 static esp_timer_handle_t timer_zwora, timer_odmowa, timer_decyzja;
+
+// ---------------- buzzer: piszcz(n) = n krótkich pisków, w osobnym zadaniu, żeby nie blokować MQTT
+static QueueHandle_t kolejka_buzzer;
+
+static void piszcz(int ile)
+{
+    if (kolejka_buzzer) xQueueSend(kolejka_buzzer, &ile, 0);   // pełna kolejka = pomijamy, nic się nie blokuje
+}
+
+static void zadanie_buzzer(void *arg)
+{
+    int ile;
+    while (1) {
+        if (!xQueueReceive(kolejka_buzzer, &ile, portMAX_DELAY)) continue;
+        for (int i = 0; i < ile; i++) {
+            gpio_set_level(PIN_BUZZER, 1);
+            vTaskDelay(pdMS_TO_TICKS(120));
+            gpio_set_level(PIN_BUZZER, 0);
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+    }
+}
 
 static void zwora(bool otworz)
 {
@@ -209,10 +242,12 @@ static void na_decyzje(const char *json)
     ESP_LOGI(TAG, "opóźnienie karta -> decyzja: %lld ms", (long long)opoznienie);
     if (strcmp(dec->valuestring, "otworz") == 0) {
         zwora(true);
+        piszcz(1);                                                 // 1 pisk = wejdź
         esp_timer_stop(timer_zwora);
         esp_timer_start_once(timer_zwora, CZAS_ZWORY_MS * 1000LL);
     } else if (strcmp(dec->valuestring, "odmowa") == 0) {
         odmowa(true);
+        piszcz(3);                                                 // 3 piski = odmowa
         esp_timer_stop(timer_odmowa);
         esp_timer_start_once(timer_odmowa, CZAS_ODMOWY_MS * 1000LL);
     }
@@ -246,11 +281,22 @@ static void zadanie_drzwi(void *arg)
     int odczytany = gpio_get_level(PIN_DRZWI);
     int wyslany = -1;
     uint32_t pin;
+    int64_t otwarte_od_ms = odczytany ? teraz_ms() : 0;     // do buzzera: drzwi otwarte za długo
+    int64_t ostatni_pisk_ms = 0;
     while (1) {
         if (xQueueReceive(kolejka_drzwi, &pin, pdMS_TO_TICKS(200))) {
             vTaskDelay(pdMS_TO_TICKS(DREBANIE_MS));                // czekamy, aż styk się uspokoi
             xQueueReset(kolejka_drzwi);                            // kasujemy zdarzenia z drgań
-            odczytany = gpio_get_level(PIN_DRZWI);
+            int nowy = gpio_get_level(PIN_DRZWI);
+            if (nowy && !odczytany) otwarte_od_ms = teraz_ms();
+            odczytany = nowy;
+        }
+        // drzwi otwarte dłużej niż DRZWI_OTWARTE_MAX_MS: pisk co 5 s, aż ktoś je zamknie
+        // (alarm drzwi_otwarte_dlugo i tak wysyła brama - to tylko sygnał na miejscu)
+        int64_t t = teraz_ms();
+        if (odczytany && t - otwarte_od_ms > DRZWI_OTWARTE_MAX_MS && t - ostatni_pisk_ms > 5000) {
+            piszcz(1);
+            ostatni_pisk_ms = t;
         }
         if (mqtt_ok && odczytany != wyslany) {
             wyslij_drzwi(odczytany);
@@ -297,6 +343,40 @@ static void start_kontaktron(void)
     zwora(false);
     odmowa(false);
     xTaskCreate(zadanie_drzwi, "drzwi", 3072, NULL, 5, NULL);
+}
+
+// =====================================================================  PIR i buzzer (kontrakt 1.3)
+static void zadanie_pir(void *arg)
+{
+    int poprzedni = 0;
+    int64_t ostatni_ruch_ms = -RUCH_MIN_ODSTEP_MS;
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        int teraz_pir = gpio_get_level(PIN_PIR);
+        int64_t t = teraz_ms();
+        // reagujemy na początek sygnału (0 -> 1), po rozgrzaniu czujnika, najwyżej co RUCH_MIN_ODSTEP_MS
+        if (teraz_pir && !poprzedni && t > PIR_ROZGRZEWANIE_MS && t - ostatni_ruch_ms >= RUCH_MIN_ODSTEP_MS) {
+            ESP_LOGI(TAG, "PIR: ruch");
+            if (mqtt_ok) {
+                wyslij_ruch();
+                ostatni_ruch_ms = t;
+            }
+        }
+        poprzedni = teraz_pir;
+    }
+}
+
+static void start_buzzer_pir(void)
+{
+    gpio_config_t wy = {.pin_bit_mask = 1ULL << PIN_BUZZER, .mode = GPIO_MODE_OUTPUT};
+    gpio_config(&wy);
+    gpio_set_level(PIN_BUZZER, 0);
+    gpio_config_t we = {.pin_bit_mask = 1ULL << PIN_PIR, .mode = GPIO_MODE_INPUT,
+                        .pull_down_en = GPIO_PULLDOWN_ENABLE};   // bez czujnika pin = 0, nic nie wysyła
+    gpio_config(&we);
+    kolejka_buzzer = xQueueCreate(4, sizeof(int));
+    xTaskCreate(zadanie_buzzer, "buzzer", 2048, NULL, 4, NULL);
+    xTaskCreate(zadanie_pir, "pir", 3072, NULL, 4, NULL);
 }
 
 // =====================================================================  GOTOWE - RFID (biblioteka abobija/rc522)
@@ -496,6 +576,7 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     blokada_karty = xSemaphoreCreateMutex();
     start_timery();
+    start_buzzer_pir();
     start_kontaktron();
     start_rfid();
     start_mesh();

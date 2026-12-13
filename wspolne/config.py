@@ -10,7 +10,7 @@ Zasady:
   na prawdziwej sieci. Do testów na lokalnym brokerze (localhost) nie są potrzebne.
 """
 
-KONTRAKT_WERSJA = "1.2"
+KONTRAKT_WERSJA = "1.3"
 WSTAW = "<wstaw_wlasne>"                 # znacznik wartości do uzupełnienia
 
 # ---------------- Sieć IoT (rowerownia A, lokalnie przy bramie) ----------------

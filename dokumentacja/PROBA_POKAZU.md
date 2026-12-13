@@ -39,6 +39,9 @@ Ekrany podczas pokazu:
 
 - [ ] Wgrany firmware z `main` (commit 5c1a7e4 lub nowszy) na A, B i przekaźnik.
 - [ ] Kontaktrony podpięte: A i B – GPIO 4 ↔ GND (magnes przy czujniku = zamknięte).
+- [ ] Węzeł A: **buzzer aktywny** + → GPIO 7, − → GND; **PIR** VCC → 5 V, GND → GND, OUT → GPIO 14
+      (gałąź `funkcje/buzzer-pir`, kontrakt 1.3). Po włączeniu PIR przez 30 s nie wysyła ruchu (rozgrzewanie).
+- [ ] Kacper uruchamia wizję z `--ruch brak` (ruch daje teraz PIR w węźle A – jedno źródło).
 
 ### 0.4 Kolejność włączania (do zapamiętania na prezentację)
 
@@ -81,21 +84,24 @@ Ekrany podczas pokazu:
 
 ### Scena 2. Wejście z kartą (Igor)
 - [ ] Przyłóż **B330D334**, w ciągu 15 s otwórz drzwi A, potem zamknij.
-- **Ma być:** zielona dioda 5 s; okno 0: `karta B330D334: otworz (Karta Igora)`;
+- **Ma być:** zielona dioda 5 s + **1 pisk**; okno 0: `karta B330D334: otworz (Karta Igora)`;
   panel: kafelek A „Drzwi otwarte” → „zamknięte”; **żadnego alarmu**.
 - **Jeśli nie:** brak diody → A offline albo karta nie czytana (okno 2: jest `rfid/odczyt`?);
   `odmowa` → lista kart z panelu nie ma B330D334.
 
 ### Scena 3. Obca karta (Igor)
 - [ ] Przyłóż **73FA2135**.
-- **Ma być:** czerwona dioda 3 s; okno 0: `odmowa`.
+- **Ma być:** czerwona dioda 3 s + **3 piski**; okno 0: `odmowa`.
 
 ### Scena 4. Włamanie (Igor)
 - [ ] Otwórz drzwi A **bez karty**, zamknij.
 - **Ma być:** panel → Alarmy: „Otwarcie bez karty”, **ze zdjęciem z kamery** (≤ 5 s).
 - **Jeśli brak zdjęcia:** kamera offline albo nie widzi alarmu – sam alarm i tak musi być.
 
-### Scena 5. Miejsca z kamery (Kacper)
+### Scena 5. Miejsca z kamery i ruch (Kacper + Igor)
+- [ ] Igor macha ręką przed PIR.
+- **Ma być:** okno 2 (walidator): `OK rowerownia/A/ruch {"wezel":"A-drzwi-01","ruch":true}`; zdarzenie ruchu u Kacpra w bazie.
+  Kolejny ruch najwcześniej po 10 s.
 - [ ] Postaw rower (model) na miejscu w strefie kamery, potem zabierz.
 - **Ma być:** kafelek A: liczba wolnych spada i wraca (do ~60 s, zwykle szybciej przy zmianie).
 

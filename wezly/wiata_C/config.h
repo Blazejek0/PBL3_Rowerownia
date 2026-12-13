@@ -10,7 +10,7 @@
 #pragma once
 #include <stdint.h>
 
-#define KONTRAKT_WERSJA "1.2"
+#define KONTRAKT_WERSJA "1.3"
 
 // ---------------- Sieć IoT ----------------
 #define WIFI_SSID   "PBL3-IoT"
@@ -28,6 +28,7 @@
 #define T_A_ODCZYT        "rowerownia/A/rfid/odczyt"
 #define T_A_DECYZJA       "rowerownia/A/rfid/decyzja"
 #define T_A_DRZWI         "rowerownia/A/drzwi/stan"
+#define T_A_RUCH          "rowerownia/A/ruch"
 #define T_A_STATUS_DRZWI  "rowerownia/A/wezel/A-drzwi-01/status"
 #define T_B_DRZWI         "rowerownia/B/drzwi/stan"
 #define T_B_STATUS_WEZEL  "rowerownia/B/wezel/B-wezel-01/status"
@@ -52,3 +53,5 @@ static const uint8_t LORA_KLUCZ[16] = {'P','B','L','3','-','r','o','w','e','r','
 #define DECYZJA_TIMEOUT_MS   2000
 #define KARTA_POWTORKA_MS    2000   // ta sama karta nie częściej niż co 2 s
 #define DREBANIE_MS          50     // eliminacja drgań styków kontaktronu
+#define DRZWI_OTWARTE_MAX_MS 60000  // drzwi otwarte dłużej = alarm w bramie (DRZWI_OTWARTE_MAX_S w config.py), buzzer w A
+#define RUCH_MIN_ODSTEP_MS   10000  // ruch z PIR nie częściej niż co 10 s (jak RUCH_MIN_ODSTEP_S w config.py)
