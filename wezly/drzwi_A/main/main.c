@@ -2,13 +2,14 @@
 //  ESP32 nr 1: WĘZEŁ DRZWIOWY ROWERNI A + ROOT SIECI ESP-WIFI-MESH - Igor
 //  (zgodnie z raportem: Tabela 16 i rozdz. 4.2 - ESP-WIFI-MESH, rozdz. 13.4 - zadania FreeRTOS)
 //  ESP-IDF 5.x, ESP32-S3. Sprzęt: RC522 (SPI), kontaktron MC-38 (lub przycisk), dioda zielona i czerwona,
-//  buzzer aktywny (sygnał decyzji, lokalnie) i czujnik ruchu PIR (od kontraktu 1.3).
+//  buzzer aktywny (sygnał decyzji, lokalnie) i ultradźwiękowy czujnik odległości HC-SR04 jako czujnik ruchu
+//  (zamiast PIR, od kontraktu 1.3: ktoś pojawia się przed czujnikiem -> rowerownia/A/ruch).
 //  W prototypie zamiast przekaźnika i zwory: ESP32 -> dioda (zielona = otwórz, czerwona = odmowa) -> drzwi (kontaktron).
 //
 //  WYJŚCIE MQTT (KONTRAKT.md rozdz. 4) - funkcje wyslij_* są GOTOWE:
 //    rowerownia/A/rfid/odczyt               {"wezel":"A-drzwi-01","karta":"04A1B2C3"}                QoS1
 //    rowerownia/A/drzwi/stan                {"wezel":"A-drzwi-01","stan":"otwarte"}                   QoS1
-//    rowerownia/A/ruch                      {"wezel":"A-drzwi-01","ruch":true}  PIR, co najwyżej co 10 s QoS1
+//    rowerownia/A/ruch                      {"wezel":"A-drzwi-01","ruch":true}  HC-SR04, max co 10 s QoS1
 //    rowerownia/A/wezel/A-drzwi-01/status   {"stan":"online","rssi":-61,"skoki":0,"czas_pracy_s":..}  QoS1 retained
 //                                           Last Will {"stan":"offline"}
 //    rowerownia/B/...                       wiadomości z węzła B przekazane z mesh (KONTRAKT.md rozdz. 6)
@@ -37,6 +38,7 @@
 #include "esp_mesh.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
+#include "rom/ets_sys.h"
 #include "nvs_flash.h"
 #include "mqtt_client.h"
 #include "cJSON.h"
@@ -60,9 +62,17 @@ static const char *TAG = ID_DRZWI_A;
 #define PIN_LED_ZIELONA  5     // zielona = zwora puszcza (w prototypie zamiast przekaźnika i zwory)
 #define PIN_LED_CZERWONA 6     // czerwona = odmowa
 #define CZAS_ZWORY_MS    5000
-#define PIN_BUZZER       7     // buzzer AKTYWNY: + do GPIO 7, - do GND (1 = piszczy)
-#define PIN_PIR          14    // PIR (HC-SR501 itp.): VCC 5 V, GND, OUT -> GPIO 14 (wyjście 3,3 V)
-#define PIR_ROZGRZEWANIE_MS 30000   // PIR po włączeniu przez ok. 30 s daje fałszywe sygnały
+#define PIN_BUZZER       7     // buzzer AKTYWNY (moduł 3-pin): S -> GPIO 7, VCC -> 3V3, GND -> GND
+#define BUZZER_DRZWI_ALARM 0  // 1 = pisk co 5 s, gdy drzwi otwarte > 60 s. WYŁĄCZONE na czas testów (bez kontaktronu
+                               //     drzwi są stale "otwarte" i buzzer piszczałby bez przerwy). Na pokaz ustaw 1.
+#define BUZZER_WL        0     // moduł "low level trigger": piszczy przy 0 (dla zwykłego buzzera 2-pin ustaw 1)
+// HC-SR04: VCC -> 5Vin, GND -> GND, Trig -> GPIO 14, Echo -> DZIELNIK -> GPIO 15
+// (Echo daje 5 V: Echo -- 1 kΩ -- GPIO 15 -- 2 kΩ -- GND, inaczej uszkodzi pin ESP32)
+#define PIN_US_TRIG      14
+#define PIN_US_ECHO      15
+#define US_POMIAR_CO_MS  100   // 10 pomiarów na sekundę
+#define US_PROG_CM       100   // ktoś bliżej niż 1 m = obecność przed czujnikiem
+#define US_POTWIERDZ     3     // tyle kolejnych pomiarów z rzędu, żeby pojedynczy błędny odczyt nie dał ruchu
 
 static esp_netif_t *netif_sta;
 static esp_mqtt_client_handle_t mqtt;
@@ -175,9 +185,9 @@ static void zadanie_buzzer(void *arg)
     while (1) {
         if (!xQueueReceive(kolejka_buzzer, &ile, portMAX_DELAY)) continue;
         for (int i = 0; i < ile; i++) {
-            gpio_set_level(PIN_BUZZER, 1);
+            gpio_set_level(PIN_BUZZER, BUZZER_WL);
             vTaskDelay(pdMS_TO_TICKS(120));
-            gpio_set_level(PIN_BUZZER, 0);
+            gpio_set_level(PIN_BUZZER, !BUZZER_WL);
             vTaskDelay(pdMS_TO_TICKS(100));
         }
     }
@@ -294,7 +304,7 @@ static void zadanie_drzwi(void *arg)
         // drzwi otwarte dłużej niż DRZWI_OTWARTE_MAX_MS: pisk co 5 s, aż ktoś je zamknie
         // (alarm drzwi_otwarte_dlugo i tak wysyła brama - to tylko sygnał na miejscu)
         int64_t t = teraz_ms();
-        if (odczytany && t - otwarte_od_ms > DRZWI_OTWARTE_MAX_MS && t - ostatni_pisk_ms > 5000) {
+        if (BUZZER_DRZWI_ALARM && odczytany && t - otwarte_od_ms > DRZWI_OTWARTE_MAX_MS && t - ostatni_pisk_ms > 5000) {
             piszcz(1);
             ostatni_pisk_ms = t;
         }
@@ -345,38 +355,81 @@ static void start_kontaktron(void)
     xTaskCreate(zadanie_drzwi, "drzwi", 3072, NULL, 5, NULL);
 }
 
-// =====================================================================  PIR i buzzer (kontrakt 1.3)
-static void zadanie_pir(void *arg)
+// =====================================================================  HC-SR04 (czujnik ruchu) i buzzer (kontrakt 1.3)
+// Pomiar: impuls 10 µs na Trig, czujnik odpowiada stanem wysokim na Echo przez czas lotu dźwięku.
+// Przerwanie zapisuje czas trwania Echo, odległość [cm] = czas [µs] / 58.
+static TaskHandle_t zadanie_us_uchwyt;
+static volatile int64_t echo_start_us, echo_czas_us;
+
+static void IRAM_ATTR przerwanie_echo(void *arg)
 {
-    int poprzedni = 0;
-    int64_t ostatni_ruch_ms = -RUCH_MIN_ODSTEP_MS;
-    while (1) {
-        vTaskDelay(pdMS_TO_TICKS(50));
-        int teraz_pir = gpio_get_level(PIN_PIR);
-        int64_t t = teraz_ms();
-        // reagujemy na początek sygnału (0 -> 1), po rozgrzaniu czujnika, najwyżej co RUCH_MIN_ODSTEP_MS
-        if (teraz_pir && !poprzedni && t > PIR_ROZGRZEWANIE_MS && t - ostatni_ruch_ms >= RUCH_MIN_ODSTEP_MS) {
-            ESP_LOGI(TAG, "PIR: ruch");
-            if (mqtt_ok) {
-                wyslij_ruch();
-                ostatni_ruch_ms = t;
-            }
-        }
-        poprzedni = teraz_pir;
+    int64_t t = esp_timer_get_time();
+    if (gpio_get_level(PIN_US_ECHO)) {
+        echo_start_us = t;
+    } else if (echo_start_us) {
+        echo_czas_us = t - echo_start_us;
+        echo_start_us = 0;
+        BaseType_t obudz = pdFALSE;
+        vTaskNotifyGiveFromISR(zadanie_us_uchwyt, &obudz);
+        portYIELD_FROM_ISR(obudz);
     }
 }
 
-static void start_buzzer_pir(void)
+static int zmierz_cm(void)   // -1 = brak odpowiedzi (nic w zasięgu ~4 m albo czujnik niepodłączony)
 {
-    gpio_config_t wy = {.pin_bit_mask = 1ULL << PIN_BUZZER, .mode = GPIO_MODE_OUTPUT};
+    ulTaskNotifyTake(pdTRUE, 0);                 // kasujemy stare powiadomienie
+    echo_start_us = 0;
+    gpio_set_level(PIN_US_TRIG, 1);
+    ets_delay_us(10);
+    gpio_set_level(PIN_US_TRIG, 0);
+    if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(40))) return -1;
+    return (int)(echo_czas_us / 58);
+}
+
+static void zadanie_ultradzwieki(void *arg)
+{
+    int blisko_z_rzedu = 0, daleko_z_rzedu = US_POTWIERDZ;
+    bool obecny = false;
+    int64_t ostatni_ruch_ms = -RUCH_MIN_ODSTEP_MS, ostatni_log_ms = 0;
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(US_POMIAR_CO_MS));
+        int cm = zmierz_cm();
+        bool blisko = cm > 2 && cm < US_PROG_CM;     // < 2 cm to zakłócenie, nie człowiek
+        blisko_z_rzedu = blisko ? blisko_z_rzedu + 1 : 0;
+        daleko_z_rzedu = blisko ? 0 : daleko_z_rzedu + 1;
+        int64_t t = teraz_ms();
+        if (t - ostatni_log_ms >= 5000) {            // co 5 s odległość w logu - do ustawiania czujnika
+            ESP_LOGI(TAG, "HC-SR04: %d cm", cm);
+            ostatni_log_ms = t;
+        }
+        // ruch = ktoś POJAWIŁ się przed czujnikiem (wcześniej pusto, teraz blisko przez US_POTWIERDZ pomiarów)
+        if (!obecny && blisko_z_rzedu >= US_POTWIERDZ) {
+            obecny = true;
+            ESP_LOGI(TAG, "HC-SR04: ruch (%d cm)", cm);
+            if (mqtt_ok && t - ostatni_ruch_ms >= RUCH_MIN_ODSTEP_MS) {
+                wyslij_ruch();
+                ostatni_ruch_ms = t;
+            }
+        } else if (obecny && daleko_z_rzedu >= US_POTWIERDZ) {
+            obecny = false;                          // odszedł - następne pojawienie się to nowy ruch
+        }
+    }
+}
+
+static void start_buzzer_ruch(void)
+{
+    gpio_config_t wy = {.pin_bit_mask = (1ULL << PIN_BUZZER) | (1ULL << PIN_US_TRIG), .mode = GPIO_MODE_OUTPUT};
     gpio_config(&wy);
-    gpio_set_level(PIN_BUZZER, 0);
-    gpio_config_t we = {.pin_bit_mask = 1ULL << PIN_PIR, .mode = GPIO_MODE_INPUT,
-                        .pull_down_en = GPIO_PULLDOWN_ENABLE};   // bez czujnika pin = 0, nic nie wysyła
+    gpio_set_level(PIN_BUZZER, !BUZZER_WL);         // cisza
+    gpio_set_level(PIN_US_TRIG, 0);
+    gpio_config_t we = {.pin_bit_mask = 1ULL << PIN_US_ECHO, .mode = GPIO_MODE_INPUT,
+                        .pull_down_en = GPIO_PULLDOWN_ENABLE, .intr_type = GPIO_INTR_ANYEDGE};
     gpio_config(&we);
     kolejka_buzzer = xQueueCreate(4, sizeof(int));
     xTaskCreate(zadanie_buzzer, "buzzer", 2048, NULL, 4, NULL);
-    xTaskCreate(zadanie_pir, "pir", 3072, NULL, 4, NULL);
+    xTaskCreate(zadanie_ultradzwieki, "hcsr04", 3072, NULL, 4, &zadanie_us_uchwyt);
+    gpio_install_isr_service(0);                     // drugi raz (kontaktron) zwróci tylko INVALID_STATE
+    gpio_isr_handler_add(PIN_US_ECHO, przerwanie_echo, NULL);
 }
 
 // =====================================================================  GOTOWE - RFID (biblioteka abobija/rc522)
@@ -576,7 +629,7 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     blokada_karty = xSemaphoreCreateMutex();
     start_timery();
-    start_buzzer_pir();
+    start_buzzer_ruch();
     start_kontaktron();
     start_rfid();
     start_mesh();
