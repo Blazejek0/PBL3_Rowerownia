@@ -13,7 +13,9 @@ sudo nmcli con delete PBL3-IoT 2>/dev/null || true      # gdyby została stara w
 sudo nmcli con add type wifi ifname wlan0 con-name PBL3-IoT ssid PBL3-IoT
 sudo nmcli con modify PBL3-IoT 802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 \
      wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$HASLO" \
+     wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp \
      ipv4.method shared ipv4.addresses 192.168.50.1/24 ipv6.method disabled
+# proto rsn + ccmp = samo WPA2/AES. Bez tego RPi nadawało też WPA1/TKIP i ESP32 nie chciało się łączyć.
 # Na czas testów sieć NIE startuje sama po restarcie - restart RPi = powrót do zwykłego Wi-Fi.
 # Gdy RPi stanie na stałe jako brama:  sudo nmcli con modify PBL3-IoT connection.autoconnect yes
 sudo nmcli con modify PBL3-IoT connection.autoconnect no
