@@ -72,3 +72,16 @@ cd ~/PBL3_Rowerownia && python3 wspolne/sprawdz_kontrakt.py
 - Moduł można zawsze sprawdzić osobno symulatorem (`udawaj_brame.py`, `udawaj_wezly.py`), żeby oddzielić błąd modułu od błędu sieci.
 
 Do raportu: po każdym kroku zrzut walidatora / dziennika bramy.
+
+## Wyniki - 13.12.2026
+
+| Co | Wynik |
+|---|---|
+| Sieć PBL3-IoT | kanał 6, 2,4 GHz; zmieniona na samo WPA2/CCMP, bo ESP32 nie łączyło się przy WPA1/TKIP |
+| A-drzwi-01 (root mesh) | online, RSSI -67 dBm, skoki 0, walidator OK |
+| B-wezel-01 przez ESP-WIFI-MESH | online, RSSI -66 dBm, skoki 1, walidator OK |
+| C-lora-01 przez LoRa | online, RSSI -28 dBm, SNR 11 dB, walidator OK |
+| Karta B330D334 | zielona dioda, decyzja `otworz` (Karta Igora) |
+| Karta 73FA2135 | czerwona dioda, decyzja `odmowa` |
+| Opóźnienie karta -> decyzja | 148-265 ms, raz 834 ms (wymaganie: do 2 s) |
+| Tunel WireGuard brama <-> serwer Kacpra | brama skonfigurowana, czeka na wireguard-tools na Pi serwera |
