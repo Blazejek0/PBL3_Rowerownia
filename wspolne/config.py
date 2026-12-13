@@ -50,6 +50,7 @@ LORA_MOC_DBM = 14
 LICZBA_MIEJSC_C = 8                      # z 16 bitów mapy w ramce używamy pierwszych 8
 
 # ---------------- Czasy (sekundy) ----------------
+KARTA_POWTORKA_S = 2                     # ta sama karta z tego samego węzła w 2 s = kopia (QoS1), brama ignoruje
 OKNO_KARTY_S = 15                        # drzwi otwarte do 15 s po uprawnionej karcie = OK
 DRZWI_OTWARTE_MAX_S = 60                 # drzwi otwarte dłużej = alarm drzwi_otwarte_dlugo (F2)
 STATUS_CO_S = 60                         # wiadomość kontrolna węzłów Wi-Fi / mesh

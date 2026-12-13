@@ -52,6 +52,7 @@ class Brama:
         self.karty = self.wczytaj_karty()
         self.ostatnia_uprawniona = {"A": 0.0}       # czas ostatniej decyzji "otworz"
         self.otwarte_od = {}                         # R -> (kiedy drzwi się otworzyły, węzeł) - F2: otwarte za długo
+        self.ostatni_odczyt = {}                     # (węzeł, karta) -> czas ostatniego odczytu - filtr kopii QoS 1
         # stan rowerowni - z tego powstaje temat rowerownia/<R>/stan
         self.stan = {r: {"wolne": None, "liczba": None, "drzwi": None, "wezly": {}} for r in config.ROWEROWNIE}
         self.ostatni_status = {}                     # (R, id_wezla) -> time.time() ostatniego statusu
@@ -150,6 +151,13 @@ class Brama:
         """Karta przyłożona w A -> odpowiadamy otworz albo odmowa."""
         karta = d["karta"].upper()
         wezel = d["wezel"]
+        # QoS 1 = "co najmniej raz": po zerwaniu łącza ESP może wysłać ten sam odczyt kilka razy.
+        # Ta sama karta z tego samego węzła w ciągu 2 s to kopia - nie odpowiadamy drugi raz.
+        teraz_s = time.time()
+        if teraz_s - self.ostatni_odczyt.get((wezel, karta), 0) < config.KARTA_POWTORKA_S:
+            print(f"[{zegar()}] karta {karta}: kopia odczytu, pomijam")
+            return
+        self.ostatni_odczyt[(wezel, karta)] = teraz_s
         if karta in self.karty:
             osoba = self.karty[karta]
             self.wyslij_decyzje(wezel, karta, "otworz", osoba)
