@@ -27,6 +27,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "esp_log.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
@@ -127,60 +128,138 @@ static void przekaz_z_mesh(const char *msg)
     cJSON_Delete(doc);
 }
 
-// =====================================================================  TODO - logika węzła
+// =====================================================================  TODO - logika węzła (uzupełnione)
+#define CZAS_ODMOWY_MS   3000
+#define BRAK_B_MS        180000     // węzeł B milczy > 3 min -> offline
+
+static SemaphoreHandle_t blokada_karty;                 // chroni dane ostatniej karty (zdarzenia z RFID i MQTT)
+static char ostatnia_karta[2 * RC522_PICC_UID_SIZE_MAX + 1] = "";
+static int64_t czas_ostatniej_karty_ms = -KARTA_POWTORKA_MS;
+static esp_timer_handle_t timer_zwora, timer_odmowa, timer_decyzja;
+
 static void zwora(bool otworz)
 {
-    // TODO: gpio_set_level(PIN_LED_ZIELONA, otworz ? 1 : 0)  - zielona dioda udaje zworę, która puszcza
+    gpio_set_level(PIN_LED_ZIELONA, otworz ? 1 : 0);    // zielona dioda udaje zworę, która puszcza
 }
 
 static void odmowa(bool wlacz)
 {
-    // TODO: gpio_set_level(PIN_LED_CZERWONA, wlacz ? 1 : 0)
+    gpio_set_level(PIN_LED_CZERWONA, wlacz ? 1 : 0);
 }
 
 static void led(uint8_t r, uint8_t g, uint8_t b)
 {
-    // TODO (opcjonalnie): wbudowana RGB w ESP32-S3 to WS2812 - komponent espressif/led_strip.
-    // Dodatkowe stany: żółty = czekam na decyzję, fioletowy = brak decyzji w DECYZJA_TIMEOUT_MS.
-    // Otwórz / odmowa pokazują już zielona i czerwona dioda (zwora(), odmowa()).
+    // Opcjonalne: wbudowana RGB (WS2812) wymagałaby komponentu espressif/led_strip.
+    // Na razie tylko log: żółty = czekam na decyzję, fioletowy = brak decyzji w DECYZJA_TIMEOUT_MS.
+    ESP_LOGD(TAG, "led rgb(%d,%d,%d)", r, g, b);
+}
+
+static void timer_zwora_cb(void *arg)   { zwora(false); }
+static void timer_odmowa_cb(void *arg)  { odmowa(false); }
+static void timer_decyzja_cb(void *arg)
+{
+    led(128, 0, 128);                                    // fioletowy: brak decyzji
+    ESP_LOGW(TAG, "brak decyzji bramy w %d ms", DECYZJA_TIMEOUT_MS);
+}
+
+static void start_timery(void)
+{
+    esp_timer_create_args_t a1 = {.callback = timer_zwora_cb, .name = "zwora"};
+    esp_timer_create_args_t a2 = {.callback = timer_odmowa_cb, .name = "odmowa"};
+    esp_timer_create_args_t a3 = {.callback = timer_decyzja_cb, .name = "decyzja"};
+    ESP_ERROR_CHECK(esp_timer_create(&a1, &timer_zwora));
+    ESP_ERROR_CHECK(esp_timer_create(&a2, &timer_odmowa));
+    ESP_ERROR_CHECK(esp_timer_create(&a3, &timer_decyzja));
 }
 
 static void na_decyzje(const char *json)
 {
-    // TODO: (cJSON_Parse) karta == ostatnio wysłana? inaczej zignoruj.
-    //       "otworz" -> zwora(true) (zielona dioda), wyłącz po CZAS_ZWORY_MS (esp_timer one-shot albo w zadaniu)
-    //       "odmowa" -> odmowa(true) (czerwona dioda) na 3 s
     ESP_LOGI(TAG, "decyzja: %s", json);
+    cJSON *doc = cJSON_Parse(json);
+    cJSON *karta = doc ? cJSON_GetObjectItem(doc, "karta") : NULL;
+    cJSON *dec = doc ? cJSON_GetObjectItem(doc, "decyzja") : NULL;
+    if (!cJSON_IsString(karta) || !cJSON_IsString(dec)) {
+        ESP_LOGW(TAG, "decyzja: zły format");
+        cJSON_Delete(doc);
+        return;
+    }
+    xSemaphoreTake(blokada_karty, portMAX_DELAY);
+    bool moja = strcmp(karta->valuestring, ostatnia_karta) == 0;   // tylko decyzja dla ostatniej karty
+    int64_t opoznienie = teraz_ms() - czas_ostatniej_karty_ms;
+    xSemaphoreGive(blokada_karty);
+    if (!moja) {
+        ESP_LOGW(TAG, "decyzja dla innej karty (%s) - ignoruję", karta->valuestring);
+        cJSON_Delete(doc);
+        return;
+    }
+    esp_timer_stop(timer_decyzja);                                 // decyzja przyszła, nie ma co czekać
+    ESP_LOGI(TAG, "opóźnienie karta -> decyzja: %lld ms", (long long)opoznienie);
+    if (strcmp(dec->valuestring, "otworz") == 0) {
+        zwora(true);
+        esp_timer_stop(timer_zwora);
+        esp_timer_start_once(timer_zwora, CZAS_ZWORY_MS * 1000LL);
+    } else if (strcmp(dec->valuestring, "odmowa") == 0) {
+        odmowa(true);
+        esp_timer_stop(timer_odmowa);
+        esp_timer_start_once(timer_odmowa, CZAS_ODMOWY_MS * 1000LL);
+    }
+    led(0, 0, 0);
+    cJSON_Delete(doc);
 }
 
 static void na_karte(const char *uid)
 {
-    // TODO: ta sama karta nie częściej niż co KARTA_POWTORKA_MS -> wyslij_odczyt(uid), led żółty,
-    //       zapamiętaj czas -> brak decyzji w DECYZJA_TIMEOUT_MS = led fioletowy
+    int64_t teraz = teraz_ms();
+    xSemaphoreTake(blokada_karty, portMAX_DELAY);
+    bool powtorka = strcmp(uid, ostatnia_karta) == 0 && (teraz - czas_ostatniej_karty_ms) < KARTA_POWTORKA_MS;
+    if (!powtorka) {
+        strncpy(ostatnia_karta, uid, sizeof(ostatnia_karta) - 1);
+        ostatnia_karta[sizeof(ostatnia_karta) - 1] = 0;
+        czas_ostatniej_karty_ms = teraz;
+    }
+    xSemaphoreGive(blokada_karty);
+    if (powtorka) return;                                          // ta sama karta nie częściej niż co 2 s
     ESP_LOGI(TAG, "karta %s", uid);
+    led(255, 200, 0);                                              // żółty: czekam na decyzję
+    esp_timer_stop(timer_decyzja);
+    esp_timer_start_once(timer_decyzja, DECYZJA_TIMEOUT_MS * 1000LL);
+    wyslij_odczyt(uid);
 }
 
 static void zadanie_drzwi(void *arg)
 {
     // Przerwanie wkłada do kolejki numer pinu przy każdej zmianie (GOTOWE niżej).
-    // TODO: po zdarzeniu odczekaj DREBANIE_MS, odczytaj gpio_get_level(PIN_DRZWI) (1 = otwarte),
-    //       jeśli inny niż poprzedni -> wyslij_drzwi(). Pierwszy stan po starcie też wyślij
-    //       (po połączeniu z MQTT).
+    // Stan 1 = otwarte, 0 = zamknięte. Pierwszy stan (i każdy niewysłany) idzie, gdy MQTT jest połączone.
+    int odczytany = gpio_get_level(PIN_DRZWI);
+    int wyslany = -1;
     uint32_t pin;
     while (1) {
-        if (xQueueReceive(kolejka_drzwi, &pin, portMAX_DELAY)) {
-            // TODO
+        if (xQueueReceive(kolejka_drzwi, &pin, pdMS_TO_TICKS(200))) {
+            vTaskDelay(pdMS_TO_TICKS(DREBANIE_MS));                // czekamy, aż styk się uspokoi
+            xQueueReset(kolejka_drzwi);                            // kasujemy zdarzenia z drgań
+            odczytany = gpio_get_level(PIN_DRZWI);
+        }
+        if (mqtt_ok && odczytany != wyslany) {
+            wyslij_drzwi(odczytany);
+            wyslany = odczytany;
         }
     }
 }
 
 static void zadanie_status(void *arg)
 {
+    int64_t ostatni_status_ms = teraz_ms();
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
-        // TODO 1: co STATUS_CO_MS -> wyslij_status()
-        // TODO 2: wezel_b_online && teraz_ms() - ostatnio_wezel_b_ms > 180000
-        //         -> wyslij_wezel_b_offline(), wezel_b_online = false
+        int64_t teraz = teraz_ms();
+        if (mqtt_ok && teraz - ostatni_status_ms >= STATUS_CO_MS) {
+            wyslij_status();
+            ostatni_status_ms = teraz;
+        }
+        if (mqtt_ok && wezel_b_online && teraz - ostatnio_wezel_b_ms > BRAK_B_MS) {
+            wyslij_wezel_b_offline();
+            wezel_b_online = false;
+        }
     }
 }
 
@@ -373,6 +452,8 @@ void app_main(void)
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+    blokada_karty = xSemaphoreCreateMutex();
+    start_timery();
     start_kontaktron();
     start_rfid();
     start_mesh();
