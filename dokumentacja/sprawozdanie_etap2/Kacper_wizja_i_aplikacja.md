@@ -139,6 +139,14 @@ Sprawdzono stronę oraz wszystkie odczyty API w aktywnym wdrożeniu. Test alarmo
 | Rozmiar zdjęcia z IMX219 | 35 628 B |
 | Walidator kontraktu 1.2 | 12 OK, 0 uwag, 0 błędów |
 
+### Przygotowanie mostu MQTT przez WireGuard
+
+Na Pi pełniącym rolę serwera przygotowano klucze WireGuard, szablon `wg0.conf.template` oraz wariant konfiguracji `broker-wg0.conf`. Pliki robocze zapisano w `~/.local/share/pbl3-wireguard`. Klucz publiczny do konfiguracji bramy jest w `serwer.pub`. Klucz prywatny jest zapisany lokalnie na serwerze z uprawnieniami `0600`.
+
+Wariant Mosquitto dodaje nasłuch na `10.8.0.1:1883` obok nasłuchu lokalnego. Sprawdzono składnię i połączenia z dwoma adresami nasłuchu na osobnej instancji, używając dwóch adresów loopback. Na aktywnym stanowisku broker nadal nasłuchuje na `127.0.0.1:1883`.
+
+Do zestawienia tunelu potrzebne są dostęp do bramy `PI4-36`, jej klucz publiczny oraz uzgodnienie zmiany adresu serwera z opiekunem bramy. Uruchomienie `wg0` na serwerze wymaga `sudo`. Po zestawieniu połączenia trzeba sprawdzić, czy alarm, zdjęcie i status docierają z bramy do serwera, a konfiguracja RFID wraca z serwera do bramy. [Konfiguracja zespołowa WireGuard i mostu](../../brama/konfiguracja/VPN.md).
+
 ## Stan testów
 
 - [x] SSH i użycie istniejącego środowiska oraz modelu na Pi.
@@ -153,6 +161,8 @@ Sprawdzono stronę oraz wszystkie odczyty API w aktywnym wdrożeniu. Test alarmo
 - [x] Autotest i walidacja wiadomości MQTT wersji 1.2.
 - [x] Wdrożenie serwera na drugiej Pi, autostart usług oraz test zdjęcia od kamery do panelu na dwóch urządzeniach.
 - [x] Zatrzymanie procesu wizji sygnałem SIGTERM przy niedostępnym brokerze i ponowne otwarcie kamery.
+- [x] Przygotowanie konfiguracji WireGuard po stronie serwera i test dwóch adresów nasłuchu Mosquitto.
+- [ ] Zestawienie docelowego tunelu z bramą `PI4-36` i sprawdzenie transmisji MQTT w obu kierunkach.
 - [ ] Kalibracja i pomiar skuteczności detekcji zajęcia i zwolnienia rzeczywistego miejsca parkingowego.
 - [ ] Sprawdzenie z fizycznym PIR oraz pomiar opóźnień i skuteczności na infrastrukturze grupy.
 
