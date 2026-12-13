@@ -84,4 +84,6 @@ Do raportu: po każdym kroku zrzut walidatora / dziennika bramy.
 | Karta B330D334 | zielona dioda, decyzja `otworz` (Karta Igora) |
 | Karta 73FA2135 | czerwona dioda, decyzja `odmowa` |
 | Opóźnienie karta -> decyzja | 148-265 ms, raz 834 ms (wymaganie: do 2 s) |
-| Tunel WireGuard brama <-> serwer Kacpra | brama skonfigurowana, czeka na wireguard-tools na Pi serwera |
+| Tunel WireGuard brama 10.8.0.2 <-> serwer 10.8.0.1 | handshake OK, ping 3/3 (5-25 ms), transfer 53 KiB / 323 KiB |
+| Most MQTT brama -> serwer | log: Connecting bridge most-serwer (10.8.0.1:1883); mosquitto_sub na 10.8.0.1 pokazuje statusy i stan A, B, C |
+| Braki | wg-quick@wg0 i brama.py uruchamiane ręcznie (brak autostartu); kierunek serwer -> brama (konfig/karty) jeszcze nie sprawdzony |
