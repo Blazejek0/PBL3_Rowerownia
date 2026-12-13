@@ -22,6 +22,7 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_mesh.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "driver/gpio.h"
@@ -34,8 +35,20 @@ static const char *TAG = ID_WEZEL_B;
 
 // 1 = ten ESP32 jest tylko PRZEKAŹNIKIEM mesh (krok 9 testu integracji: skoki = 2).
 // Dołącza do mesh i przekazuje cudzy ruch, ale sam niczego nie wysyła, więc nie dubluje B-wezel-01.
-// Do pracy jako zwykły węzeł B zostaw 0.
+// Do pracy jako zwykły węzeł B zostaw 0. Przekaźnik budujemy bez edycji pliku:
+//   idf.py -B build_przekaznik -DPRZEKAZNIK=1 build
+#ifndef TRYB_PRZEKAZNIK
 #define TRYB_PRZEKAZNIK 0
+#endif
+
+// 1 = węzeł B łączy się TYLKO przez przekaźnik (wymuszone skoki: 2, gdy płytek nie da się rozsunąć).
+// BSSID = soft-AP przekaźnika = jego MAC Wi-Fi STA + 1 (18:8b:0e:38:cb:34 -> ...:35).
+// Tylko dla B (TRYB_PRZEKAZNIK 0). B nigdy nie łączy się z Wi-Fi bramy: typ MESH_NODE, warstwa 3.
+// Build: idf.py -B build_staly -DSTALY_RODZIC=1 build
+#ifndef STALY_RODZIC_PRZEKAZNIK
+#define STALY_RODZIC_PRZEKAZNIK 0
+#endif
+#define BSSID_PRZEKAZNIKA {0x18, 0x8b, 0x0e, 0x38, 0xcb, 0x35}
 
 static esp_netif_t *netif_sta;
 static QueueHandle_t kolejka_drzwi;
@@ -125,9 +138,14 @@ static void na_mesh(void *arg, esp_event_base_t base, int32_t id, void *data)
         w_mesh = true;
         ESP_LOGI(TAG, "w mesh, warstwa %d (skoki do roota: %d)", esp_mesh_get_layer(), esp_mesh_get_layer() - 1);
         break;
-    case MESH_EVENT_PARENT_DISCONNECTED:
+    case MESH_EVENT_PARENT_DISCONNECTED: {
+        mesh_event_disconnected_t *d = (mesh_event_disconnected_t *)data;
         w_mesh = false;
-        ESP_LOGW(TAG, "poza mesh - szukam rodzica");
+        ESP_LOGW(TAG, "poza mesh (reason %d, rssi %d) - szukam rodzica", d->reason, d->rssi);
+        break;
+    }
+    case MESH_EVENT_NO_PARENT_FOUND:
+        ESP_LOGW(TAG, "nie znaleziono rodzica (skan %d)", ((mesh_event_no_parent_found_t *)data)->scan_times);
         break;
     case MESH_EVENT_LAYER_CHANGE:
         ESP_LOGI(TAG, "nowa warstwa %d", esp_mesh_get_layer());
@@ -148,7 +166,7 @@ static void start_mesh(void)
     ESP_ERROR_CHECK(esp_event_handler_register(MESH_EVENT, ESP_EVENT_ANY_ID, na_mesh, NULL));
     ESP_ERROR_CHECK(esp_mesh_set_max_layer(MESH_MAX_WARSTW));
     ESP_ERROR_CHECK(esp_mesh_disable_ps());
-    ESP_ERROR_CHECK(esp_mesh_set_ap_assoc_expire(10));
+    ESP_ERROR_CHECK(esp_mesh_set_ap_assoc_expire(30));
     ESP_ERROR_CHECK(esp_mesh_fix_root(true));          // root jest stały (A-drzwi-01), ten węzeł nie kandyduje
 
     mesh_cfg_t cfg = MESH_INIT_CONFIG_DEFAULT();
@@ -163,6 +181,23 @@ static void start_mesh(void)
     cfg.mesh_ap.nonmesh_max_connection = 0;
     memcpy((uint8_t *)&cfg.mesh_ap.password, MESH_HASLO, strlen(MESH_HASLO));
     ESP_ERROR_CHECK(esp_mesh_set_config(&cfg));
+#if STALY_RODZIC_PRZEKAZNIK && !TRYB_PRZEKAZNIK
+    // Bez samoorganizacji: mesh nie szuka innego rodzica (np. roota), łączy się tylko z przekaźnikiem
+    // i sam ponawia próby, gdy przekaźnik zniknie. Root = warstwa 1, przekaźnik = 2, B = 3 (skoki: 2).
+    ESP_ERROR_CHECK(esp_mesh_set_self_organized(false, false));
+    wifi_config_t rodzic = {0};
+    uint8_t bssid[6] = BSSID_PRZEKAZNIKA;
+    // ESP-IDF wymaga też SSID: soft-AP węzła mesh nazywa się ESPM_ + 3 ostatnie bajty jego MAC Wi-Fi STA
+    snprintf((char *)rodzic.sta.ssid, sizeof(rodzic.sta.ssid), "ESPM_%02X%02X%02X", bssid[3], bssid[4], bssid[5] - 1);
+    memcpy(rodzic.sta.bssid, bssid, 6);
+    memcpy(rodzic.sta.password, MESH_HASLO, strlen(MESH_HASLO));   // soft-AP mesh chroni hasło mesh
+    rodzic.sta.bssid_set = true;
+    rodzic.sta.channel = WIFI_KANAL;
+    mesh_addr_t mid;
+    memcpy(mid.addr, mesh_id, 6);
+    ESP_ERROR_CHECK(esp_mesh_set_parent(&rodzic, &mid, MESH_NODE, 3));
+    ESP_LOGW(TAG, "tryb testowy: stały rodzic = przekaźnik " MACSTR, MAC2STR(bssid));
+#endif
     ESP_ERROR_CHECK(esp_mesh_start());
 }
 

@@ -33,6 +33,7 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_mesh.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "mqtt_client.h"
@@ -66,6 +67,11 @@ static volatile int64_t ostatnio_wezel_b_ms = 0;
 static volatile bool wezel_b_online = false;
 
 static int64_t teraz_ms(void) { return esp_timer_get_time() / 1000; }
+
+// Ostatnie B/drzwi/stan, które przyszło z mesh, gdy MQTT jeszcze nie działało - publikujemy je po połączeniu,
+// bo węzeł B wysyła drzwi/stan tylko przy zmianie i drugi raz go nie przyśle.
+static char zaleg_b_drzwi[160];
+static portMUX_TYPE blokada_zaleg = portMUX_INITIALIZER_UNLOCKED;
 
 // =====================================================================  GOTOWE - format kontraktu
 static void publikuj(const char *temat, const char *json, int qos, int retain)
@@ -118,6 +124,13 @@ static void przekaz_z_mesh(const char *msg)
     cJSON *d = doc ? cJSON_GetObjectItem(doc, "d") : NULL;
     if (!cJSON_IsString(t) || !cJSON_IsObject(d) || !dozwolony_temat(t->valuestring)) {
         ESP_LOGW(TAG, "mesh: wiadomość spoza kontraktu: %s", msg);
+    } else if (!mqtt_ok && strcmp(t->valuestring, "drzwi/stan") == 0) {
+        char *dj = cJSON_PrintUnformatted(d);
+        taskENTER_CRITICAL(&blokada_zaleg);
+        strlcpy(zaleg_b_drzwi, dj, sizeof(zaleg_b_drzwi));
+        taskEXIT_CRITICAL(&blokada_zaleg);
+        ESP_LOGW(TAG, "brak MQTT, B/drzwi/stan czeka na połączenie: %s", dj);
+        cJSON_free(dj);
     } else {
         char temat[96];
         snprintf(temat, sizeof(temat), "%s%s", T_B_PREFIKS, t->valuestring);
@@ -326,6 +339,14 @@ static void na_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         ESP_LOGI(TAG, "MQTT OK");
         esp_mqtt_client_subscribe(mqtt, T_A_DECYZJA, 1);
         wyslij_status();
+        {
+            char b[sizeof(zaleg_b_drzwi)];
+            taskENTER_CRITICAL(&blokada_zaleg);
+            strlcpy(b, zaleg_b_drzwi, sizeof(b));
+            zaleg_b_drzwi[0] = 0;
+            taskEXIT_CRITICAL(&blokada_zaleg);
+            if (b[0]) publikuj(T_B_DRZWI, b, 1, 0);         // zaległy stan drzwi B z mesh
+        }
         break;
     case MQTT_EVENT_DISCONNECTED:
         mqtt_ok = false;
@@ -352,6 +373,10 @@ static void start_mqtt(void)
         .broker.address.uri = uri,
         .credentials.client_id = ID_DRZWI_A,
         .session.keepalive = 30,
+        // Tuż po starcie mesh (dołączanie dzieci) pakiety potrafią iść kilka sekund: CONNECT docierał
+        // do brokera po 9 s, a domyślny limit to 10 s. Dłuższy limit + szybsze ponowienie.
+        .network.timeout_ms = 20000,
+        .network.reconnect_timeout_ms = 3000,
         .session.last_will = {.topic = T_A_STATUS_DRZWI, .msg = "{\"stan\":\"offline\"}", .qos = 1, .retain = 1},
     };
     mqtt = esp_mqtt_client_init(&c);
@@ -377,12 +402,21 @@ static void zadanie_mesh_rx(void *arg)
     }
 }
 
+// MQTT startuje kilka sekund po IP - w tym czasie do roota dołączają węzły mesh i ruch Wi-Fi jest niestabilny
+#define OPOZNIENIE_MQTT_MS 4000
+static void zadanie_start_mqtt(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(OPOZNIENIE_MQTT_MS));
+    start_mqtt();
+    vTaskDelete(NULL);
+}
+
 static void na_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
     ESP_LOGI(TAG, "IP od bramy: " IPSTR, IP2STR(&e->ip_info.ip));
     static bool raz = false;
-    if (!raz) { raz = true; start_mqtt(); }
+    if (!raz) { raz = true; xTaskCreate(zadanie_start_mqtt, "start_mqtt", 4096, NULL, 5, NULL); }
 }
 
 static void na_mesh(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -396,11 +430,19 @@ static void na_mesh(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MESH_EVENT_CHILD_CONNECTED:
         ESP_LOGI(TAG, "do mesh dołączył węzeł");
         break;
-    case MESH_EVENT_CHILD_DISCONNECTED:
-        ESP_LOGW(TAG, "węzeł odłączył się od mesh");
+    case MESH_EVENT_CHILD_DISCONNECTED: {
+        mesh_event_child_disconnected_t *c = (mesh_event_child_disconnected_t *)data;
+        ESP_LOGW(TAG, "węzeł " MACSTR " odłączył się od mesh, reason %d", MAC2STR(c->mac), c->reason);
         break;
-    case MESH_EVENT_PARENT_DISCONNECTED:
-        ESP_LOGW(TAG, "root stracił Wi-Fi bramy");
+    }
+    case MESH_EVENT_PARENT_DISCONNECTED: {
+        mesh_event_disconnected_t *d = (mesh_event_disconnected_t *)data;
+        ESP_LOGW(TAG, "root stracił Wi-Fi bramy, reason %d, rssi %d", d->reason, d->rssi);
+        break;
+    }
+    case MESH_EVENT_ROUTING_TABLE_ADD:
+    case MESH_EVENT_ROUTING_TABLE_REMOVE:
+        ESP_LOGI(TAG, "tablica routingu mesh: %d węzłów", esp_mesh_get_routing_table_size());
         break;
     default:
         break;
@@ -419,7 +461,7 @@ static void start_mesh(void)
     ESP_ERROR_CHECK(esp_event_handler_register(MESH_EVENT, ESP_EVENT_ANY_ID, na_mesh, NULL));
     ESP_ERROR_CHECK(esp_mesh_set_max_layer(MESH_MAX_WARSTW));
     ESP_ERROR_CHECK(esp_mesh_disable_ps());
-    ESP_ERROR_CHECK(esp_mesh_set_ap_assoc_expire(10));
+    ESP_ERROR_CHECK(esp_mesh_set_ap_assoc_expire(30));   // 10 s było na granicy (rozłączenia co ~12 s)
     ESP_ERROR_CHECK(esp_mesh_fix_root(true));          // stały root - bez głosowania (tak samo na węźle B)
 
     mesh_cfg_t cfg = MESH_INIT_CONFIG_DEFAULT();
