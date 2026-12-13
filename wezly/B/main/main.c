@@ -70,24 +70,38 @@ static void wyslij_status(void)
     wyslij_do_roota("wezel/" ID_WEZEL_B "/status", d);
 }
 
-// =====================================================================  TODO
+// =====================================================================  TODO (uzupełnione)
 static void zadanie_drzwi(void *arg)
 {
-    // TODO: jak w węźle A - po zdarzeniu z kolejki odczekaj DREBANIE_MS, gpio_get_level(PIN_DRZWI)
-    //       (1 = otwarte), przy zmianie wyslij_drzwi(). Po dołączeniu do mesh wyślij bieżący stan.
+    // Stan 1 = otwarte, 0 = zamknięte. Po dołączeniu do mesh (i po każdym powrocie) wysyłamy bieżący stan.
+    int odczytany = gpio_get_level(PIN_DRZWI);
+    int wyslany = -1;
+    bool byl_w_mesh = false;
     uint32_t pin;
     while (1) {
-        if (xQueueReceive(kolejka_drzwi, &pin, portMAX_DELAY)) {
-            // TODO
+        if (xQueueReceive(kolejka_drzwi, &pin, pdMS_TO_TICKS(200))) {
+            vTaskDelay(pdMS_TO_TICKS(DREBANIE_MS));        // czekamy, aż styk się uspokoi
+            xQueueReset(kolejka_drzwi);                    // kasujemy zdarzenia z drgań
+            odczytany = gpio_get_level(PIN_DRZWI);
+        }
+        if (w_mesh && !byl_w_mesh) wyslany = -1;           // świeżo w mesh -> wyślij stan jeszcze raz
+        byl_w_mesh = w_mesh;
+        if (w_mesh && odczytany != wyslany) {
+            wyslij_drzwi(odczytany);
+            wyslany = odczytany;
         }
     }
 }
 
 static void zadanie_status(void *arg)
 {
+    int64_t ostatni_status_ms = -STATUS_CO_MS;             // pierwszy status zaraz po wejściu do mesh
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
-        // TODO: co STATUS_CO_MS -> wyslij_status() (tylko gdy w_mesh)
+        if (w_mesh && teraz_ms() - ostatni_status_ms >= STATUS_CO_MS) {
+            wyslij_status();
+            ostatni_status_ms = teraz_ms();
+        }
     }
 }
 
