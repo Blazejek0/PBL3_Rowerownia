@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rezerwacja miejsca · Inteligentna rowerownia</title>
+<link rel="icon" href="data:,">
+<style>
+  /* ten sam wygląd co panel operatorski (index.html) */
+  :root { color-scheme: light; font-family: "Segoe UI", system-ui, sans-serif; color: #172a26; background: #f0f4f1;
+          --muted: #52635c; --line: #dce5df; --green: #17684d; --danger: #a73136; --amber: #855017; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  button, input { font: inherit; }
+  :focus-visible { outline: 3px solid #007b66; outline-offset: 3px; }
+  .top { background: #132d25; color: #f2faf4; }
+  .width { width: min(1200px, calc(100% - 64px)); margin-inline: auto; }
+  .top .width { min-height: 80px; display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 650; }
+  .brand-mark { width: 11px; height: 11px; background: #a5e1b5; border-radius: 3px; transform: rotate(45deg); }
+  main { padding-block: 36px 64px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(29px, 4vw, 42px); letter-spacing: -.045em; font-weight: 690; }
+  .lead { color: var(--muted); margin-block: 8px 24px; }
+  .rooms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .room, .panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px; min-width: 0; }
+  .room h3 { font-size: 15px; }
+  .room-number { margin-block: 14px 4px; font-weight: 680; color: var(--green); font-size: 43px; letter-spacing: -.055em; line-height: 1; }
+  .room-number span { color: var(--muted); font-size: 23px; font-weight: 520; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .places { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 16px; }
+  .place { border-radius: 7px; border: 1px solid var(--line); padding: 8px 0; font-weight: 650; font-size: 14px; text-align: center; }
+  .place.wolne { background: #e6f4eb; color: #166344; border-color: #b8dcc6; cursor: pointer; }
+  .place.wolne:hover, .place.wybrane { box-shadow: inset 0 0 0 2px var(--green); }
+  .place.zajete { background: #edf2ef; color: #8a9a93; }
+  .place.zarezerwowane { background: #fff0db; color: var(--amber); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 18px; font-size: 13px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .l-wolne::before { background: #b8dcc6; } .l-zajete::before { background: #cfd9d3; } .l-rez::before { background: #f2cf9b; }
+  .panel { margin-top: 20px; }
+  .fields { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 14px; }
+  label { display: grid; gap: 5px; flex: 1 1 200px; font-size: 13px; font-weight: 620; }
+  input { border: 1px solid #bacac0; border-radius: 7px; padding: 8px 10px; height: 37px; }
+  .button { border: 1px solid var(--green); border-radius: 7px; background: var(--green); color: #fff; min-height: 37px; padding: 7px 14px; font-size: 13px; font-weight: 650; cursor: pointer; }
+  .button:disabled { opacity: .5; cursor: default; }
+  .wynik { margin-top: 12px; font-size: 14px; }
+  .wynik.ok { color: var(--green); } .wynik.error { color: var(--danger); }
+  @media (max-width: 800px) { .rooms { grid-template-columns: 1fr; } .width { width: calc(100% - 30px); } }
+</style>
+</head>
+<body>
+<header class="top"><div class="width"><span class="brand-mark" aria-hidden="true"></span>Inteligentna rowerownia</div></header>
+<main class="width">
+  <h1>Rezerwacja miejsca</h1>
+  <p class="lead">Kliknij wolne miejsce, wpisz imię lub e-mail i zarezerwuj. Rezerwacja trwa 30 minut – jeśli w tym czasie
+    nie postawisz roweru na miejscu, wygasa.</p>
+  <div class="rooms" id="rowerownie"></div>
+  <div class="legend"><span class="l-wolne">wolne</span><span class="l-zajete">zajęte</span><span class="l-rez">zarezerwowane</span></div>
+
+  <section class="panel">
+    <h2>Twoja rezerwacja</h2>
+    <p class="muted" id="wybor">Nie wybrano miejsca.</p>
+    <form class="fields" id="formularz">
+      <label>Imię lub e-mail<input id="osoba" required maxlength="80" autocomplete="off"></label>
+      <button class="button" type="submit" id="rezerwuj" disabled>Zarezerwuj</button>
+    </form>
+    <p class="wynik" id="wynik" role="status"></p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const znajdz = (id) => document.getElementById(id);
+const zegar = new Intl.DateTimeFormat("pl-PL", {timeStyle: "short"});
+let wybrane = null;          // {r, m} - kliknięte miejsce
+
+function element(tag, tekst, klasa) {
+  const e = document.createElement(tag);
+  if (tekst !== undefined) e.textContent = tekst;
+  if (klasa) e.className = klasa;
+  return e;
+}
+
+function rysuj(miejsca) {
+  const kafelki = ["A", "B", "C"].map((r) => {
+    const { zajete, zarezerwowane } = miejsca[r] ?? {};
+    const kafel = element("article", undefined, "room");
+    kafel.append(element("h3", "Rowerownia " + r));
+    if (!zajete) {                                  // B nie ma kamery ani czujników miejsc
+      kafel.append(element("p", "—", "room-number"), element("p", "Ta rowerownia nie podaje stanu miejsc.", "muted"));
+      return kafel;
+    }
+    const dostepne = zajete.filter((z, i) => !z && !zarezerwowane.includes(i + 1)).length;
+    const liczba = element("p", dostepne, "room-number");
+    liczba.append(element("span", " / " + zajete.length));
+    const siatka = element("div", undefined, "places");
+    zajete.forEach((z, i) => {
+      const nr = i + 1;
+      const stan = z ? "zajete" : zarezerwowane.includes(nr) ? "zarezerwowane" : "wolne";
+      const pole = element(stan === "wolne" ? "button" : "div", nr, "place " + stan);
+      if (stan === "wolne") {
+        pole.type = "button";
+        pole.title = "Miejsce " + nr + " – wolne";
+        if (wybrane && wybrane.r === r && wybrane.m === nr) pole.classList.add("wybrane");
+        pole.addEventListener("click", () => { wybrane = { r, m: nr }; pokazWybor(); odswiez(); });
+      } else {
+        pole.title = "Miejsce " + nr + " – " + (stan === "zajete" ? "zajęte" : "zarezerwowane");
+      }
+      siatka.append(pole);
+    });
+    kafel.append(liczba, element("p", "Dostępne miejsca / wszystkie", "muted"), siatka);
+    return kafel;
+  });
+  znajdz("rowerownie").replaceChildren(...kafelki);
+}
+
+function pokazWybor() {
+  znajdz("wybor").textContent = wybrane ? "Rowerownia " + wybrane.r + ", miejsce " + wybrane.m : "Nie wybrano miejsca.";
+  znajdz("rezerwuj").disabled = !wybrane;
+}
+
+async function odswiez() {
+  try {
+    const odp = await fetch("/api/miejsca", { cache: "no-store" });
+    const miejsca = await odp.json();
+    // wybrane miejsce mogło w międzyczasie zostać zajęte
+    if (wybrane) {
+      const m = miejsca[wybrane.r];
+      if (!m?.zajete || m.zajete[wybrane.m - 1] || m.zarezerwowane.includes(wybrane.m)) { wybrane = null; pokazWybor(); }
+    }
+    rysuj(miejsca);
+  } catch { /* serwer chwilowo niedostępny - spróbujemy za 3 s */ }
+}
+
+znajdz("formularz").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!wybrane) return;
+  const wynik = znajdz("wynik");
+  const odp = await fetch("/api/rezerwacje", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rowerownia: wybrane.r, miejsce: wybrane.m, osoba: znajdz("osoba").value.trim() })
+  }).catch(() => null);
+  const dane = odp ? await odp.json().catch(() => ({})) : {};
+  if (odp && odp.ok) {
+    wynik.textContent = "Zarezerwowano miejsce " + dane.miejsce + " w rowerowni " + dane.rowerownia
+      + ". Rezerwacja ważna do " + zegar.format(dane.do * 1000) + ".";
+    wynik.className = "wynik ok";
+    znajdz("formularz").reset();
+    wybrane = null; pokazWybor();
+  } else {
+    wynik.textContent = dane.blad ?? "Brak połączenia z serwerem.";
+    wynik.className = "wynik error";
+  }
+  odswiez();
+});
+
+odswiez();
+setInterval(odswiez, 3000);
+</script>
+</body>
+</html>

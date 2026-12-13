@@ -7,6 +7,8 @@ API panelu:
   POST /api/karty    pełna lista jako {"UID": "Imię"}
   GET /api/rezerwacje, POST /api/rezerwacje {"rowerownia","miejsce","osoba"},
   DELETE /api/rezerwacje/<id>   anulowanie (F4)
+  GET /rezerwacje     osobna strona dla użytkowników: stan rowerowni i rezerwacja miejsca
+  GET /api/miejsca    mapa miejsc dla tej strony (bez nazwisk)
 """
 import argparse
 import json
@@ -257,6 +259,24 @@ def publikuj_karty(karty):
 @app.get("/")
 def strona():
     return send_from_directory(KATALOG / "templates", "index.html")
+
+
+@app.get("/rezerwacje")
+def strona_rezerwacji():
+    return send_from_directory(KATALOG / "templates", "rezerwacje.html")
+
+
+@app.get("/api/miejsca")
+def api_miejsca():
+    """Dla strony rezerwacji: wolne/zajęte/zarezerwowane miejsca każdej rowerowni, bez danych osób."""
+    wygas_rezerwacje()
+    wynik = {}
+    for r in config.ROWEROWNIE:
+        zajete = ostatnie_miejsca(r)
+        rez = [w["miejsce"] for w in baza.zapytaj(
+            "SELECT miejsce FROM rezerwacje WHERE rowerownia = ? AND stan = 'aktywna'", (r,))]
+        wynik[r] = {"zajete": zajete, "zarezerwowane": rez}
+    return jsonify(wynik)
 
 
 @app.get("/api/stan")

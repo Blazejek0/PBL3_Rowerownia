@@ -19,7 +19,7 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; }
-  button, input, select { font: inherit; }
+  button, input { font: inherit; }
   button { cursor: pointer; }
   button:disabled { cursor: default; opacity: .58; }
   :focus-visible { outline: 3px solid #007b66; outline-offset: 3px; }
@@ -76,7 +76,7 @@
   .card-form { padding: 16px 19px 19px; border-top: 1px solid var(--line); }
   .card-fields { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
   label { display: grid; gap: 5px; flex: 1 1 165px; min-width: 0; font-size: 13px; font-weight: 620; }
-  input, select { min-width: 0; border: 1px solid #bacac0; border-radius: 7px; color: var(--ink); padding: 8px 10px; height: 37px; background: white; }
+  input { min-width: 0; border: 1px solid #bacac0; border-radius: 7px; color: var(--ink); padding: 8px 10px; height: 37px; background: white; }
   .button { border: 1px solid #acc1b4; border-radius: 7px; background: #fff; color: var(--green); min-height: 37px; padding: 7px 12px; font-size: 13px; font-weight: 650; }
   .button.primary { border-color: var(--green); background: var(--green); color: #fff; }
   .button.small { min-height: 30px; padding: 4px 7px; margin-right: 5px; }
@@ -90,6 +90,7 @@
   dialog img { display: block; width: 100%; max-height: 75vh; object-fit: contain; margin-top: 10px; }
   .empty { padding: 16px 19px; }
   .room-reserved { font-size: 13px; color: #855017; margin-top: 4px; }
+  .top a { color: #d2e7db; font-size: 13px; }
   @media (max-width: 990px) {
     .panels { grid-template-columns: 1fr; }
   }
@@ -110,6 +111,7 @@
 <header class="top">
   <div class="width">
     <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Inteligentna rowerownia</div>
+    <a href="/rezerwacje">Strona rezerwacji</a>
     <div class="connection" id="polaczenie" role="status">Łączenie z serwerem</div>
   </div>
 </header>
@@ -160,25 +162,6 @@
         <button type="button" class="button primary" id="zapisz" disabled>Zapisz listę kart</button>
         <span class="form-feedback" id="wynik-kart" role="status"></span>
       </div>
-    </form>
-  </section>
-
-  <section class="panel cards" aria-labelledby="rez-naglowek">
-    <div class="panel-header"><h2 id="rez-naglowek">Rezerwacje miejsc</h2><p class="muted">Rezerwacja wygasa po 30 min, jeśli rower nie stanie na miejscu.</p></div>
-    <div class="table-scroll">
-      <table aria-labelledby="rez-naglowek">
-        <thead><tr><th scope="col">Rowerownia</th><th scope="col">Miejsce</th><th scope="col">Osoba</th><th scope="col">Ważna do</th><th scope="col">Stan</th><th scope="col">Działania</th></tr></thead>
-        <tbody id="rezerwacje"></tbody>
-      </table>
-    </div>
-    <form class="card-form" id="formularz-rez">
-      <div class="card-fields">
-        <label>Rowerownia<select id="rez-r"><option>A</option><option>C</option><option>B</option></select></label>
-        <label>Miejsce<input id="rez-m" type="number" min="1" required></label>
-        <label>Osoba lub e-mail<input id="rez-o" required maxlength="80" autocomplete="off"></label>
-        <button class="button primary" type="submit">Zarezerwuj</button>
-      </div>
-      <div class="save-area"><span class="form-feedback" id="wynik-rez" role="status"></span></div>
     </form>
   </section>
 </main>
@@ -318,55 +301,6 @@ function rysujWezly(wezly) {
     ? wezly.filter((w) => w.stan === "online").length + " / " + wezly.length + " online" : "";
 }
 
-const stanyRez = new Map([
-  ["aktywna", ["Aktywna", "warn"]], ["wykorzystana", ["Wykorzystana", "ok"]],
-  ["wygasla", ["Wygasła", ""]], ["anulowana", ["Anulowana", ""]]
-]);
-
-function rysujRezerwacje(lista) {
-  const wiersze = lista.map((z) => {
-    const wiersz = element("tr");
-    const [tekst, klasa] = stanyRez.get(z.stan) ?? [z.stan, ""];
-    const stan = element("td");
-    stan.append(status(tekst, klasa));
-    const akcje = element("td");
-    if (z.stan === "aktywna") {
-      const anuluj = element("button", "Anuluj", "button small danger");
-      anuluj.type = "button";
-      anuluj.addEventListener("click", async () => {
-        await pobierz("/api/rezerwacje/" + z.id, {method: "DELETE"}).catch(() => {});
-        odswiez();
-      });
-      akcje.append(anuluj);
-    }
-    wiersz.append(element("td", z.rowerownia), element("td", z.miejsce, "metric"), element("td", z.osoba),
-      element("td", zegar.format(z.do * 1000), "nowrap"), stan, akcje);
-    return wiersz;
-  });
-  znajdz("rezerwacje").replaceChildren(...(wiersze.length ? wiersze : [pustyWiersz("Brak rezerwacji.", 6)]));
-}
-
-znajdz("formularz-rez").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const wynik = znajdz("wynik-rez");
-  try {
-    const z = await pobierz("/api/rezerwacje", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({rowerownia: znajdz("rez-r").value, miejsce: Number(znajdz("rez-m").value),
-                            osoba: znajdz("rez-o").value.trim()})
-    });
-    wynik.textContent = "Zarezerwowano miejsce " + z.miejsce + " w rowerowni " + z.rowerownia
-      + " do " + zegar.format(z.do * 1000) + ".";
-    wynik.classList.remove("error");
-    znajdz("formularz-rez").reset();
-    odswiez();
-  } catch (e) {
-    wynik.textContent = e.message;
-    wynik.classList.add("error");
-  }
-});
-
 function renderuj(nazwa, dane, funkcja) {
   const zapis = JSON.stringify(dane);
   if (migawki.get(nazwa) === zapis) return;
@@ -391,11 +325,10 @@ async function odswiez() {
   try {
     const wersjaOdczytuKart = wersjaKart;
     const odczytKart = !zmienionoKarty && !zapisKarty && edycja === null;
-    const [stan, alarmy, wezly, daneKart, rezerwacje] = await Promise.all([
+    const [stan, alarmy, wezly, daneKart] = await Promise.all([
       pobierz("/api/stan"), pobierz("/api/alarmy"), pobierz("/api/wezly"),
-      odczytKart ? pobierz("/api/karty") : null, pobierz("/api/rezerwacje")
+      odczytKart ? pobierz("/api/karty") : null
     ]);
-    renderuj("rezerwacje", rezerwacje, rysujRezerwacje);
     renderuj("rowerownie", stan, rysujRowerownie);
     renderuj("alarmy", alarmy, rysujAlarmy);
     renderuj("wezly", wezly, rysujWezly);
