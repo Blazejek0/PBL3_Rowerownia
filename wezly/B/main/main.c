@@ -32,6 +32,11 @@
 static const char *TAG = ID_WEZEL_B;
 #define PIN_DRZWI 4
 
+// 1 = ten ESP32 jest tylko PRZEKAŹNIKIEM mesh (krok 9 testu integracji: skoki = 2).
+// Dołącza do mesh i przekazuje cudzy ruch, ale sam niczego nie wysyła, więc nie dubluje B-wezel-01.
+// Do pracy jako zwykły węzeł B zostaw 0.
+#define TRYB_PRZEKAZNIK 0
+
 static esp_netif_t *netif_sta;
 static QueueHandle_t kolejka_drzwi;
 static SemaphoreHandle_t blokada_mesh;           // esp_mesh_send() nie jest wielowejściowe
@@ -42,6 +47,7 @@ static int64_t teraz_ms(void) { return esp_timer_get_time() / 1000; }
 // =====================================================================  GOTOWE - format kontraktu
 static void wyslij_do_roota(const char *t, const char *d_json)
 {
+    if (TRYB_PRZEKAZNIK) return;                      // przekaźnik nic nie publikuje
     if (!w_mesh) { ESP_LOGW(TAG, "poza mesh, pomijam %s", t); return; }
     char msg[256];
     int n = snprintf(msg, sizeof(msg), "{\"t\":\"%s\",\"d\":%s}", t, d_json);
