@@ -14,6 +14,7 @@ Wynik:  OK      - wiadomość zgodna z kontraktem
 
 Można też użyć w swoim kodzie:  from sprawdz_kontrakt import sprawdz
 """
+import os
 import argparse
 import json
 import re
@@ -255,9 +256,9 @@ def main():
     import paho.mqtt.client as mqtt
     sys.stdout.reconfigure(line_buffering=True)
     try:
-        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="sprawdz-kontrakt")
+        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"sprawdz-kontrakt-{os.getpid()}")
     except AttributeError:
-        c = mqtt.Client(client_id="sprawdz-kontrakt")
+        c = mqtt.Client(client_id=f"sprawdz-kontrakt-{os.getpid()}")
     c.on_connect = lambda cl, *x: (print(f"Walidator kontraktu v{config.KONTRAKT_WERSJA} - nasłuch {a.host}:{a.port}"),
                                    cl.subscribe("rowerownia/#", qos=1))
     c.on_message = lambda cl, u, m: wypisz(m.topic, m.payload, m.retain, m.qos)
