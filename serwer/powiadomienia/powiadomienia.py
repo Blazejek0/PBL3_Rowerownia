@@ -37,7 +37,9 @@ NAZWY = {
 PRZERWA_S = 60          # ten sam alarm (rowerownia + typ) nie częściej niż co minutę
 
 
-def wyslij_email(temat, tresc):
+def wyslij_email(temat, tresc, do=None):
+    """do = adres odbiorcy; domyślnie operator z POWIADOMIENIA_DO (alarmy).
+    Rzuca wyjątek, gdy nie ma ustawień SMTP albo internetu - wywołujący tylko go wypisuje."""
     smtp = os.environ["POWIADOMIENIA_SMTP"]
     port = int(os.environ.get("POWIADOMIENIA_PORT", "465"))
     login = os.environ.get("POWIADOMIENIA_LOGIN", "")
@@ -46,7 +48,7 @@ def wyslij_email(temat, tresc):
     wiadomosc = EmailMessage()
     wiadomosc["Subject"] = temat
     wiadomosc["From"] = login or "rowerownia@localhost"
-    wiadomosc["To"] = os.environ["POWIADOMIENIA_DO"]
+    wiadomosc["To"] = do or os.environ["POWIADOMIENIA_DO"]
     wiadomosc.set_content(tresc)
 
     if port == 465:

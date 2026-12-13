@@ -20,14 +20,17 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "wspolne"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "powiadomienia"))
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from paho.mqtt.client import MQTT_ERR_SUCCESS
 
 import config
 from mqtt_pomoc import linie_od_razu, nowy_klient, teraz, wczytaj_json, wyslij_json, zegar
 from sprawdz_kontrakt import sprawdz
+from powiadomienia import wyslij_email
 
 KATALOG = Path(__file__).resolve().parent
 DANE = Path(os.environ.get("PBL3_DANE", KATALOG)).resolve()
@@ -238,6 +241,29 @@ def sprawdz_rezerwacje(r, zajete):
             print(f"[{zegar()}] rezerwacja {rez['id']} wykorzystana ({r}, miejsce {rez['miejsce']})")
 
 
+def potwierdz_mailem(rez):
+    """F8: e-mail z potwierdzeniem, jeśli rezerwujący wpisał adres. Wysyłka w osobnym wątku,
+    żeby strona nie czekała; brak internetu albo ustawień SMTP nie psuje rezerwacji - tylko wpis w logu."""
+    adres = rez["osoba"]
+    if "@" not in adres:
+        return
+    if not os.environ.get("POWIADOMIENIA_SMTP"):
+        print(f"[{zegar()}] rezerwacja {rez['id']}: brak ustawień SMTP, e-mail nie wysłany")
+        return
+    do_kiedy = time.strftime("%H:%M", time.localtime(rez["do"]))
+    temat = f"[Rowerownia {rez['rowerownia']}] Rezerwacja miejsca {rez['miejsce']}"
+    tresc = (f"Zarezerwowano miejsce {rez['miejsce']} w rowerowni {rez['rowerownia']}.\n"
+             f"Rezerwacja jest ważna do {do_kiedy}. Jeśli do tego czasu rower nie stanie na miejscu, wygaśnie.")
+
+    def wyslij():
+        try:
+            wyslij_email(temat, tresc, do=adres)
+            print(f"[{zegar()}] rezerwacja {rez['id']}: e-mail wysłany do {adres}")
+        except Exception as e:
+            print(f"[{zegar()}] rezerwacja {rez['id']}: e-mail NIE wysłany ({e})")
+    threading.Thread(target=wyslij, daemon=True).start()
+
+
 def liczba_rezerwacji():
     """{rowerownia: ile aktywnych rezerwacji} - do odjęcia od wolnych miejsc na stronie."""
     wygas_rezerwacje()
@@ -374,7 +400,9 @@ def api_rezerwuj():
                              "VALUES (?, ?, ?, ?, ?, 'aktywna')",
                              (r, miejsce, osoba.strip()[:80], od, od + REZERWACJA_S)).lastrowid
     print(f"[{zegar()}] rezerwacja {nr}: {r}, miejsce {miejsce}, {osoba.strip()}")
-    return jsonify(baza.zapytaj("SELECT * FROM rezerwacje WHERE id = ?", (nr,))[0]), 201
+    rez = baza.zapytaj("SELECT * FROM rezerwacje WHERE id = ?", (nr,))[0]
+    potwierdz_mailem(rez)
+    return jsonify(rez), 201
 
 
 @app.delete("/api/rezerwacje/<int:nr>")
