@@ -5,6 +5,8 @@ API panelu:
   GET /api/stan, /api/alarmy, /api/wezly, /api/karty
   GET /zdjecie/<id>   zdjęcie alarmowe JPEG
   POST /api/karty    pełna lista jako {"UID": "Imię"}
+  GET /api/rezerwacje, POST /api/rezerwacje {"rowerownia","miejsce","osoba"},
+  DELETE /api/rezerwacje/<id>   anulowanie (F4)
 """
 import argparse
 import json
@@ -33,6 +35,7 @@ ZDJECIA = DANE / "zdjecia"
 ID_ALARMU = re.compile(r"[ABC]-[0-9]{10}-(?:0[1-9]|[1-9][0-9])")
 UID_KARTY = re.compile(r"[0-9A-F]{8,20}")
 MAKS_JPEG_B = 300_000
+REZERWACJA_S = 30 * 60      # F4: rezerwacja wygasa, jeśli w tym czasie kamera nie zobaczy roweru na miejscu
 
 SCHEMAT = """
 CREATE TABLE IF NOT EXISTS stan    (rowerownia TEXT PRIMARY KEY, json TEXT, czas INTEGER);
@@ -43,6 +46,8 @@ CREATE TABLE IF NOT EXISTS wezly   (wezel TEXT PRIMARY KEY, rowerownia TEXT, sta
 CREATE TABLE IF NOT EXISTS zdarzenia (czas INTEGER, rowerownia TEXT, temat TEXT, json TEXT);
 CREATE TABLE IF NOT EXISTS karty   (uid TEXT PRIMARY KEY, osoba TEXT);
 CREATE TABLE IF NOT EXISTS metadane (klucz TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS rezerwacje (id INTEGER PRIMARY KEY, rowerownia TEXT, miejsce INTEGER,
+                                       osoba TEXT, od INTEGER, do INTEGER, stan TEXT);
 CREATE INDEX IF NOT EXISTS zdarzenia_zrodlo ON zdarzenia (rowerownia, temat, czas);
 CREATE INDEX IF NOT EXISTS alarmy_czas ON alarmy (czas);
 """
@@ -201,8 +206,41 @@ def wiadomosc(k, u, m):
             obsluz_status(r, cz[3], d)
         elif nazwa in ("drzwi/stan", "ruch", "miejsca"):
             obsluz_zdarzenie(r, nazwa, d)
+            if nazwa == "miejsca":
+                sprawdz_rezerwacje(r, d["zajete"])
     except (ValueError, OverflowError, OSError, sqlite3.Error) as e:
         print(f"[{zegar()}] Odrzucono {m.topic}: {e}")
+
+
+# ----------------------------------------------------------------  F4: rezerwacje
+# Stany rezerwacji: aktywna -> wykorzystana (rower stanął na miejscu) albo wygasla (minęło 30 min)
+# albo anulowana (przycisk na stronie). Miejsca numerujemy od 1, tak jak na stronie.
+
+def ostatnie_miejsca(r):
+    """Ostatnia mapa zajętości rowerowni r z tematu miejsca, np. [0, 1, 0, ...], albo None."""
+    w = baza.zapytaj("""SELECT json FROM zdarzenia WHERE rowerownia = ? AND temat = 'miejsca'
+                        ORDER BY czas DESC, rowid DESC LIMIT 1""", (r,))
+    return json.loads(w[0]["json"])["zajete"] if w else None
+
+
+def wygas_rezerwacje():
+    baza.wykonaj("UPDATE rezerwacje SET stan = 'wygasla' WHERE stan = 'aktywna' AND do < ?", (teraz(),))
+
+
+def sprawdz_rezerwacje(r, zajete):
+    """Nowa mapa miejsc: rezerwacja na miejscu, które jest już zajęte = wykorzystana."""
+    wygas_rezerwacje()
+    for rez in baza.zapytaj("SELECT id, miejsce FROM rezerwacje WHERE rowerownia = ? AND stan = 'aktywna'", (r,)):
+        if rez["miejsce"] <= len(zajete) and zajete[rez["miejsce"] - 1]:
+            baza.wykonaj("UPDATE rezerwacje SET stan = 'wykorzystana' WHERE id = ?", (rez["id"],))
+            print(f"[{zegar()}] rezerwacja {rez['id']} wykorzystana ({r}, miejsce {rez['miejsce']})")
+
+
+def liczba_rezerwacji():
+    """{rowerownia: ile aktywnych rezerwacji} - do odjęcia od wolnych miejsc na stronie."""
+    wygas_rezerwacje()
+    return {w["rowerownia"]: w["n"] for w in baza.zapytaj(
+        "SELECT rowerownia, count(*) AS n FROM rezerwacje WHERE stan = 'aktywna' GROUP BY rowerownia")}
 
 
 def odczytaj_karty():
@@ -233,7 +271,9 @@ def api_stan():
             GROUP BY rowerownia
         ) AS liczniki ON liczniki.rowerownia = stan.rowerownia
     """, (koniec - 86_400, koniec))
-    return jsonify({w["rowerownia"]: {**json.loads(w["json"]), "alarmy_24h": w["alarmy_24h"]}
+    rez = liczba_rezerwacji()
+    return jsonify({w["rowerownia"]: {**json.loads(w["json"]), "alarmy_24h": w["alarmy_24h"],
+                                      "zarezerwowane": rez.get(w["rowerownia"], 0)}
                     for w in wiersze})
 
 
@@ -278,6 +318,50 @@ def api_karty():
         baza.zastap_karty(karty)
         publikuj_karty(karty)
     return jsonify(karty)
+
+
+@app.get("/api/rezerwacje")
+def api_rezerwacje():
+    wygas_rezerwacje()
+    return jsonify(baza.zapytaj("""SELECT * FROM rezerwacje
+        ORDER BY stan = 'aktywna' DESC, od DESC LIMIT 30"""))
+
+
+@app.post("/api/rezerwacje")
+def api_rezerwuj():
+    d = request.get_json(force=True, silent=True)
+    if not isinstance(d, dict):
+        return jsonify(blad="Rezerwacja musi być obiektem JSON."), 400
+    r, miejsce, osoba = d.get("rowerownia"), d.get("miejsce"), d.get("osoba")
+    if r not in config.ROWEROWNIE:
+        return jsonify(blad="Wybierz rowerownię A, B albo C."), 400
+    if not isinstance(osoba, str) or not osoba.strip():
+        return jsonify(blad="Wpisz imię albo e-mail osoby rezerwującej."), 400
+    zajete = ostatnie_miejsca(r)
+    if zajete is None:
+        return jsonify(blad=f"Rowerownia {r} nie podaje stanu miejsc, rezerwacja niemożliwa."), 400
+    if not isinstance(miejsce, int) or isinstance(miejsce, bool) or not 1 <= miejsce <= len(zajete):
+        return jsonify(blad=f"Numer miejsca musi być od 1 do {len(zajete)}."), 400
+    if zajete[miejsce - 1]:
+        return jsonify(blad=f"Miejsce {miejsce} jest teraz zajęte."), 409
+    wygas_rezerwacje()
+    od = teraz()
+    with baza.blokada, baza.db:      # sprawdzenie i zapis razem, żeby dwie osoby nie wzięły jednego miejsca
+        if baza.db.execute("SELECT 1 FROM rezerwacje WHERE rowerownia = ? AND miejsce = ? AND stan = 'aktywna'",
+                           (r, miejsce)).fetchone():
+            return jsonify(blad=f"Miejsce {miejsce} jest już zarezerwowane."), 409
+        nr = baza.db.execute("INSERT INTO rezerwacje (rowerownia, miejsce, osoba, od, do, stan) "
+                             "VALUES (?, ?, ?, ?, ?, 'aktywna')",
+                             (r, miejsce, osoba.strip()[:80], od, od + REZERWACJA_S)).lastrowid
+    print(f"[{zegar()}] rezerwacja {nr}: {r}, miejsce {miejsce}, {osoba.strip()}")
+    return jsonify(baza.zapytaj("SELECT * FROM rezerwacje WHERE id = ?", (nr,))[0]), 201
+
+
+@app.delete("/api/rezerwacje/<int:nr>")
+def api_anuluj(nr):
+    baza.wykonaj("UPDATE rezerwacje SET stan = 'anulowana' WHERE id = ? AND stan = 'aktywna'", (nr,))
+    wiersz = baza.zapytaj("SELECT * FROM rezerwacje WHERE id = ?", (nr,))
+    return (jsonify(wiersz[0]), 200) if wiersz else (jsonify(blad="Nie ma takiej rezerwacji."), 404)
 
 
 if __name__ == "__main__":
