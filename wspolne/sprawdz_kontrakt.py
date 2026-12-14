@@ -87,7 +87,7 @@ SCHEMATY = [
     {
         "nazwa": "miejsca",
         "wzor": r"rowerownia/([ABC])/miejsca",
-        "pola": {"wezel": POLA_WEZEL, "czas": POLA_CZAS_W,
+        "pola": {"wezel": POLA_WEZEL, "czas": POLA_CZAS_O,
                  "liczba": (ZAWSZE, lambda v: _int(v) and 0 < v <= 64, "liczba miejsc, int > 0"),
                  "zajete": (ZAWSZE, lambda v: isinstance(v, list) and all(x in (0, 1) and _int(x) for x in v),
                             "lista 0/1 (1 = zajęte), kolejność jak w strefach"),

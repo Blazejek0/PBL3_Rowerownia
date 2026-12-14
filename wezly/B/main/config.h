@@ -10,7 +10,7 @@
 #pragma once
 #include <stdint.h>
 
-#define KONTRAKT_WERSJA "1.3"
+#define KONTRAKT_WERSJA "1.4"
 
 // ---------------- Sieć IoT ----------------
 #define WIFI_SSID   "PBL3-IoT"
@@ -45,6 +45,8 @@
 static const uint8_t LORA_KLUCZ[16] = {'P','B','L','3','-','r','o','w','e','r','o','w','n','i','a','!'};
 #define LORA_RFCFG       "AT+TEST=RFCFG,868.5,SF9,125,12,15,14,ON,OFF,OFF"
 #define LICZBA_MIEJSC_C  8
+#define LICZBA_MIEJSC_B  6      // rowerownia B: miejsca z przycisku (symulacja jak w C), od kontraktu 1.4
+#define MIEJSCA_CO_MS    60000  // mapa miejsc: przy zmianie i co 60 s (MIEJSCA_CO_S w config.py)
 
 // ---------------- Czasy (milisekundy) ----------------
 #define OKNO_KARTY_MS        15000

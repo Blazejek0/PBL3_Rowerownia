@@ -100,6 +100,11 @@ Ekrany podczas pokazu:
 - **Jeśli brak zdjęcia:** kamera offline albo nie widzi alarmu – sam alarm i tak musi być.
 
 ### Scena 5. Miejsca z kamery i ruch (Kacper + Igor)
+- [ ] Bez działającej kamery: wizja z dwóch zdjęć (`wezly/wizja/zmien_zdjecie.py`, opis w pliku).
+      Kacper w drugim terminalu: `python3 zmien_zdjecie.py zdjecia/4_rowery.jpg` → kafelek A zmienia liczbę wolnych,
+      potem z powrotem `zdjecia/6_rowerow.jpg`.
+- [ ] Rowerownia B (od kontraktu 1.4): Igor zwiera GPIO 5 ↔ GND na ESP węzła B → kafelek B: 5 / 6
+      (każde zwarcie przełącza kolejne miejsce, jak w C).
 - [ ] Igor staje / kładzie rękę bliżej niż 1 m od czujnika HC-SR04.
 - **Ma być:** okno 2 (walidator): `OK rowerownia/A/ruch {"wezel":"A-drzwi-01","ruch":true}`; zdarzenie ruchu u Kacpra w bazie.
   Kolejny ruch najwcześniej po 10 s.

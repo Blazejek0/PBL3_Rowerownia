@@ -134,7 +134,8 @@ static void wyslij_wezel_b_offline(void)
 // Tematy, które węzły mesh mogą publikować - inne odrzucamy (ochrona kontraktu)
 static bool dozwolony_temat(const char *t)
 {
-    return strcmp(t, "drzwi/stan") == 0 || strcmp(t, "wezel/" ID_WEZEL_B "/status") == 0;
+    return strcmp(t, "drzwi/stan") == 0 || strcmp(t, "miejsca") == 0 ||          // miejsca B od kontraktu 1.4
+           strcmp(t, "wezel/" ID_WEZEL_B "/status") == 0;
 }
 
 // Wiadomość z mesh {"t":"drzwi/stan","d":{...}} -> publikacja rowerownia/B/<t> z treścią d

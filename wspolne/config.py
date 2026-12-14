@@ -10,7 +10,7 @@ Zasady:
   na prawdziwej sieci. Do testów na lokalnym brokerze (localhost) nie są potrzebne.
 """
 
-KONTRAKT_WERSJA = "1.3"
+KONTRAKT_WERSJA = "1.4"
 WSTAW = "<wstaw_wlasne>"                 # znacznik wartości do uzupełnienia
 
 # ---------------- Sieć IoT (rowerownia A, lokalnie przy bramie) ----------------
@@ -47,6 +47,7 @@ LORA_CZESTOTLIWOSC_MHZ = 868.5
 LORA_SF = 9
 LORA_BW_KHZ = 125
 LORA_MOC_DBM = 14
+LICZBA_MIEJSC_B = 6                      # rowerownia B: miejsca z przycisku na ESP (od 1.4)
 LICZBA_MIEJSC_C = 8                      # z 16 bitów mapy w ramce używamy pierwszych 8
 
 # ---------------- Czasy (sekundy) ----------------

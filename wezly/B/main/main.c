@@ -5,6 +5,8 @@
 //  WYJŚCIE (do roota przez mesh, KONTRAKT.md rozdz. 6) - root zamienia to na MQTT rowerownia/B/<t>:
 //    {"t":"drzwi/stan","d":{"wezel":"B-wezel-01","stan":"otwarte"}}                         przy każdej zmianie
 //    {"t":"wezel/B-wezel-01/status","d":{"stan":"online","rssi":-75,"skoki":1,"czas_pracy_s":..}} co 60 s
+//    {"t":"miejsca","d":{"wezel":"B-wezel-01","liczba":6,"zajete":[1,0,0,0,0,0],"wolne":5}}  przy zmianie i co 60 s
+//    (od kontraktu 1.4: przycisk "rower na miejscu" GPIO 5 - GND, każde wciśnięcie przełącza kolejne miejsce, jak w C)
 //  skoki = warstwa w mesh - 1 (root = warstwa 1). Innych tematów root nie przepuści.
 //
 //  GOTOWE: mesh (stały root, ten węzeł dołącza jako zwykły), wysyłanie do roota, przerwanie kontaktronu.
@@ -32,6 +34,7 @@
 
 static const char *TAG = ID_WEZEL_B;
 #define PIN_DRZWI 4
+#define PIN_MIEJSCE 5      // przycisk "rower na miejscu": GPIO 5 - GND (symulacja czujników miejsc, jak wiata C)
 
 // 1 = ten ESP32 jest tylko PRZEKAŹNIKIEM mesh (krok 9 testu integracji: skoki = 2).
 // Dołącza do mesh i przekazuje cudzy ruch, ale sam niczego nie wysyła, więc nie dubluje B-wezel-01.
@@ -120,6 +123,51 @@ static void zadanie_status(void *arg)
         if (w_mesh && teraz_ms() - ostatni_status_ms >= STATUS_CO_MS) {
             wyslij_status();
             ostatni_status_ms = teraz_ms();
+        }
+    }
+}
+
+// =====================================================================  miejsca B (kontrakt 1.4)
+// Każde wciśnięcie przycisku przełącza KOLEJNE miejsce (1, 2, 3, ...), tak jak w wiacie C.
+static int zajete[LICZBA_MIEJSC_B];
+
+static void wyslij_miejsca(void)
+{
+    char lista[64] = "", d[160];
+    int wolne = 0, n = 0;
+    for (int i = 0; i < LICZBA_MIEJSC_B; i++) {
+        n += snprintf(lista + n, sizeof(lista) - n, "%s%d", i ? "," : "", zajete[i]);
+        wolne += !zajete[i];
+    }
+    snprintf(d, sizeof(d), "{\"wezel\":\"%s\",\"liczba\":%d,\"zajete\":[%s],\"wolne\":%d}",
+             ID_WEZEL_B, LICZBA_MIEJSC_B, lista, wolne);
+    wyslij_do_roota("miejsca", d);
+}
+
+static void zadanie_miejsca(void *arg)
+{
+    int nastepne = 0, poprzedni = 1;                 // 1 = przycisk puszczony (pull-up)
+    bool byl_w_mesh = false, zmiana = true;
+    int64_t ostatnio_ms = 0;
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        int teraz = gpio_get_level(PIN_MIEJSCE);
+        if (teraz == 0 && poprzedni == 1) {           // wciśnięcie
+            vTaskDelay(pdMS_TO_TICKS(DREBANIE_MS));
+            if (gpio_get_level(PIN_MIEJSCE) == 0) {
+                zajete[nastepne] = !zajete[nastepne];
+                ESP_LOGI(TAG, "miejsce %d: %s", nastepne + 1, zajete[nastepne] ? "zajęte" : "wolne");
+                nastepne = (nastepne + 1) % LICZBA_MIEJSC_B;
+                zmiana = true;
+            }
+        }
+        poprzedni = teraz;
+        if (w_mesh && !byl_w_mesh) zmiana = true;     // świeżo w mesh -> wyślij mapę od razu
+        byl_w_mesh = w_mesh;
+        if (w_mesh && (zmiana || teraz_ms() - ostatnio_ms >= MIEJSCA_CO_MS)) {
+            wyslij_miejsca();
+            ostatnio_ms = teraz_ms();
+            zmiana = false;
         }
     }
 }
@@ -214,7 +262,11 @@ void app_main(void)
     gpio_config(&io);
     gpio_install_isr_service(0);
     gpio_isr_handler_add(PIN_DRZWI, przerwanie_drzwi, (void *)PIN_DRZWI);
+    gpio_config_t przycisk = {.pin_bit_mask = 1ULL << PIN_MIEJSCE, .mode = GPIO_MODE_INPUT,
+                              .pull_up_en = GPIO_PULLUP_ENABLE};
+    gpio_config(&przycisk);
     start_mesh();
     xTaskCreate(zadanie_drzwi, "drzwi", 3072, NULL, 5, NULL);
     xTaskCreate(zadanie_status, "status", 3072, NULL, 4, NULL);
+    if (!TRYB_PRZEKAZNIK) xTaskCreate(zadanie_miejsca, "miejsca", 3072, NULL, 4, NULL);
 }
