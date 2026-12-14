@@ -54,4 +54,4 @@ static const uint8_t LORA_KLUCZ[16] = {'P','B','L','3','-','r','o','w','e','r','
 #define KARTA_POWTORKA_MS    2000   // ta sama karta nie częściej niż co 2 s
 #define DREBANIE_MS          50     // eliminacja drgań styków kontaktronu
 #define DRZWI_OTWARTE_MAX_MS 60000  // drzwi otwarte dłużej = alarm w bramie (DRZWI_OTWARTE_MAX_S w config.py), buzzer w A
-#define RUCH_MIN_ODSTEP_MS   10000  // ruch z PIR nie częściej niż co 10 s (jak RUCH_MIN_ODSTEP_S w config.py)
+#define RUCH_MIN_ODSTEP_MS   10000  // ruch z czujnika nie częściej niż co 10 s (jak RUCH_MIN_ODSTEP_S w config.py)

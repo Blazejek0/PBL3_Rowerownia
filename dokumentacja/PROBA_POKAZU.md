@@ -39,9 +39,10 @@ Ekrany podczas pokazu:
 
 - [ ] Wgrany firmware z `main` (commit 5c1a7e4 lub nowszy) na A, B i przekaźnik.
 - [ ] Kontaktrony podpięte: A i B – GPIO 4 ↔ GND (magnes przy czujniku = zamknięte).
-- [ ] Węzeł A: **buzzer aktywny** + → GPIO 7, − → GND; **PIR** VCC → 5 V, GND → GND, OUT → GPIO 14
-      (gałąź `funkcje/buzzer-pir`, kontrakt 1.3). Po włączeniu PIR przez 30 s nie wysyła ruchu (rozgrzewanie).
-- [ ] Kacper uruchamia wizję z `--ruch brak` (ruch daje teraz PIR w węźle A – jedno źródło).
+- [ ] Węzeł A: **buzzer** (moduł low-trigger) S → GPIO 7, VCC → 3V3, GND; **HC-SR04** VCC → 5 V, GND,
+      Trig → GPIO 14, Echo → **dzielnik 1 kΩ / 2 kΩ** → GPIO 15 (kontrakt 1.3).
+- [ ] **Na pokaz** w `main.c` węzła A: `BUZZER_DRZWI_ALARM 1` (pisk przy drzwiach otwartych > 60 s) – na testach jest 0.
+- [ ] Kacper uruchamia wizję z `--ruch brak` (ruch daje teraz HC-SR04 w węźle A – jedno źródło).
 
 ### 0.4 Kolejność włączania (do zapamiętania na prezentację)
 
@@ -99,7 +100,7 @@ Ekrany podczas pokazu:
 - **Jeśli brak zdjęcia:** kamera offline albo nie widzi alarmu – sam alarm i tak musi być.
 
 ### Scena 5. Miejsca z kamery i ruch (Kacper + Igor)
-- [ ] Igor macha ręką przed PIR.
+- [ ] Igor staje / kładzie rękę bliżej niż 1 m od czujnika HC-SR04.
 - **Ma być:** okno 2 (walidator): `OK rowerownia/A/ruch {"wezel":"A-drzwi-01","ruch":true}`; zdarzenie ruchu u Kacpra w bazie.
   Kolejny ruch najwcześniej po 10 s.
 - [ ] Postaw rower (model) na miejscu w strefie kamery, potem zabierz.
