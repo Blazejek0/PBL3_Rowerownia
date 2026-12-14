@@ -171,7 +171,8 @@ static char ostatnia_karta[2 * RC522_PICC_UID_SIZE_MAX + 1] = "";
 static int64_t czas_ostatniej_karty_ms = -KARTA_POWTORKA_MS;
 static esp_timer_handle_t timer_zwora, timer_odmowa, timer_decyzja;
 
-// ---------------- buzzer: piszcz(n) = n krótkich pisków, w osobnym zadaniu, żeby nie blokować MQTT
+// ---------------- buzzer: piszcz(n) = n krótkich pisków, piszcz_dlugo(ms) = jeden długi pisk.
+// Osobne zadanie, żeby nie blokować MQTT. W kolejce: n > 0 = krótkie piski, n < 0 = długi pisk |n| ms.
 static QueueHandle_t kolejka_buzzer;
 
 static void piszcz(int ile)
@@ -179,11 +180,24 @@ static void piszcz(int ile)
     if (kolejka_buzzer) xQueueSend(kolejka_buzzer, &ile, 0);   // pełna kolejka = pomijamy, nic się nie blokuje
 }
 
+static void piszcz_dlugo(int ms)
+{
+    int v = -ms;
+    if (kolejka_buzzer) xQueueSend(kolejka_buzzer, &v, 0);
+}
+
 static void zadanie_buzzer(void *arg)
 {
     int ile;
     while (1) {
         if (!xQueueReceive(kolejka_buzzer, &ile, portMAX_DELAY)) continue;
+        if (ile < 0) {                                   // długi pisk
+            gpio_set_level(PIN_BUZZER, BUZZER_WL);
+            vTaskDelay(pdMS_TO_TICKS(-ile));
+            gpio_set_level(PIN_BUZZER, !BUZZER_WL);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
         for (int i = 0; i < ile; i++) {
             gpio_set_level(PIN_BUZZER, BUZZER_WL);
             vTaskDelay(pdMS_TO_TICKS(120));
@@ -216,6 +230,12 @@ static void timer_decyzja_cb(void *arg)
 {
     led(128, 0, 128);                                    // fioletowy: brak decyzji
     ESP_LOGW(TAG, "brak decyzji bramy w %d ms", DECYZJA_TIMEOUT_MS);
+    // Sygnał awarii przy drzwiach: czerwona dioda + JEDEN DŁUGI pisk (zła karta = 3 krótkie).
+    // Drzwi zostają zamknięte - bez decyzji bramy nikogo nie wpuszczamy.
+    odmowa(true);
+    esp_timer_stop(timer_odmowa);
+    esp_timer_start_once(timer_odmowa, CZAS_ODMOWY_MS * 1000LL);
+    piszcz_dlugo(1000);
 }
 
 static void start_timery(void)
@@ -462,6 +482,26 @@ static void start_rfid(void)
     rc522_start(rc522_czytnik);
 }
 
+// =====================================================================  alarm z bramy -> buzzer przy drzwiach
+// Brama liczy alarmy (otwarcie_bez_karty, drzwi_otwarte_dlugo) i publikuje rowerownia/A/alarm.
+// Węzeł A tylko go słucha i daje sygnał na miejscu: 10 krótkich pisków + czerwona dioda.
+#define T_A_ALARM "rowerownia/A/alarm"
+
+static void na_alarm(const char *json)
+{
+    cJSON *doc = cJSON_Parse(json);
+    cJSON *typ = doc ? cJSON_GetObjectItem(doc, "typ") : NULL;
+    if (cJSON_IsString(typ) && (strcmp(typ->valuestring, "otwarcie_bez_karty") == 0 ||
+                                strcmp(typ->valuestring, "drzwi_otwarte_dlugo") == 0)) {
+        ESP_LOGW(TAG, "ALARM z bramy: %s - buzzer", typ->valuestring);
+        odmowa(true);
+        esp_timer_stop(timer_odmowa);
+        esp_timer_start_once(timer_odmowa, CZAS_ODMOWY_MS * 1000LL);
+        piszcz(10);
+    }
+    cJSON_Delete(doc);
+}
+
 // =====================================================================  GOTOWE - MQTT
 static void na_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -471,6 +511,7 @@ static void na_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         mqtt_ok = true;
         ESP_LOGI(TAG, "MQTT OK");
         esp_mqtt_client_subscribe(mqtt, T_A_DECYZJA, 1);
+        esp_mqtt_client_subscribe(mqtt, T_A_ALARM, 1);       // sygnał alarmu na miejscu (buzzer)
         wyslij_status();
         {
             char b[sizeof(zaleg_b_drzwi)];
@@ -491,6 +532,12 @@ static void na_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             memcpy(b, e->data, n);
             b[n] = 0;
             na_decyzje(b);
+        } else if (e->topic_len == (int)strlen(T_A_ALARM) && strncmp(e->topic, T_A_ALARM, e->topic_len) == 0) {
+            char b[384];
+            int n = e->data_len < (int)sizeof(b) - 1 ? e->data_len : (int)sizeof(b) - 1;
+            memcpy(b, e->data, n);
+            b[n] = 0;
+            na_alarm(b);
         }
         break;
     default:
