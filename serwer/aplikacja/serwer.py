@@ -7,6 +7,7 @@ API panelu:
   POST /api/karty    pełna lista jako {"UID": "Imię"}
   GET /api/rezerwacje, POST /api/rezerwacje {"rowerownia","miejsce","osoba"},
   DELETE /api/rezerwacje/<id>   anulowanie (F4)
+  POST /api/pokaz/zdjecie {"nr": 1}   pokaz bez kamery: które zdjęcie analizuje YOLO w A (kontrakt 1.4)
   GET /rezerwacje     osobna strona dla użytkowników: stan rowerowni i rezerwacja miejsca
   GET /api/miejsca    mapa miejsc dla tej strony (bez nazwisk)
 """
@@ -275,6 +276,9 @@ def odczytaj_karty():
     return {w["uid"]: w["osoba"] for w in baza.zapytaj("SELECT uid, osoba FROM karty ORDER BY uid")}
 
 
+pokaz_zdjecie = {"nr": None}       # ostatnio wybrane zdjęcie (dla podświetlenia przycisku)
+
+
 def publikuj_karty(karty):
     if mqtt.is_connected():
         wynik = wyslij_json(mqtt, config.t_karty(), {"czas": teraz(), "karty": karty}, retain=True)
@@ -285,6 +289,25 @@ def publikuj_karty(karty):
 @app.get("/")
 def strona():
     return send_from_directory(KATALOG / "templates", "index.html")
+
+
+@app.post("/api/pokaz/zdjecie")
+def api_pokaz_zdjecie():
+    d = request.get_json(force=True, silent=True) or {}
+    nr = d.get("nr")
+    if not isinstance(nr, int) or isinstance(nr, bool) or not 1 <= nr <= 16:
+        return jsonify(blad="Numer zdjęcia 1-16."), 400
+    if not mqtt.is_connected():
+        return jsonify(blad="Brak połączenia z brokerem."), 503
+    wyslij_json(mqtt, config.t_pokaz_zdjecie("A"), {"czas": teraz(), "nr": nr}, retain=True)
+    pokaz_zdjecie["nr"] = nr
+    print(f"[{zegar()}] pokaz: zdjęcie {nr} dla kamery A")
+    return jsonify(pokaz_zdjecie)
+
+
+@app.get("/api/pokaz/zdjecie")
+def api_pokaz_zdjecie_stan():
+    return jsonify(pokaz_zdjecie)
 
 
 @app.get("/rezerwacje")

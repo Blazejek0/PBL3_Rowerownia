@@ -125,6 +125,12 @@ SCHEMATY = [
                            "słownik {\"UID\": \"Imię Nazwisko\"}")},
     },
     {
+        "nazwa": "konfig/zdjecie",
+        "wzor": r"rowerownia/(A)/konfig/zdjecie",
+        "pola": {"czas": POLA_CZAS_W,
+                 "nr": (ZAWSZE, lambda v: _int(v) and 1 <= v <= 16, "numer zdjęcia 1-16 (kolejność nazw w folderze)")},
+    },
+    {
         "nazwa": "stan",
         "wzor": r"rowerownia/([ABC])/stan",
         "pola": {"rowerownia": (ZAWSZE, lambda v: v in config.ROWEROWNIE, "A | B | C"),
@@ -220,6 +226,8 @@ PRZYKLADY = [
                             "wezel": "A-drzwi-01", "czas": 1764340000, "opis": "Drzwi otwarte bez karty"}, True),
     ("rowerownia/C/wezel/C-lora-01/status", {"stan": "online", "rssi": -97, "snr": 4.5, "bateria": None}, True),
     ("rowerownia/A/konfig/karty", {"czas": 1764340000, "karty": {"04A1B2C3": "Jan Kowalski"}}, True),
+    ("rowerownia/A/konfig/zdjecie", {"czas": 1764340000, "nr": 2}, True),
+    ("rowerownia/A/konfig/zdjecie", {"czas": 1764340000, "nr": 0}, False),
     ("rowerownia/A/stan", {"rowerownia": "A", "czas": 1764340000, "wolne": 3, "liczba": 6, "drzwi": "zamkniete",
                            "wezly": {"A-drzwi-01": "online", "A-wizja-01": "online"}, "alarmy_24h": 1}, True),
     # celowo złe:

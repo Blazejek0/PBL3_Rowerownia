@@ -164,6 +164,17 @@
       </div>
     </form>
   </section>
+
+  <section class="panel cards" aria-labelledby="pokaz-naglowek">
+    <div class="panel-header"><h2 id="pokaz-naglowek">Pokaz: zdjęcie dla kamery A</h2><p class="muted">YOLO analizuje wybrane zdjęcie zamiast obrazu z kamery. Liczba wolnych miejsc w A zmienia się po kilku sekundach.</p></div>
+    <div class="card-form">
+      <div class="card-fields">
+        <button class="button" type="button" data-zdjecie="1">Zdjęcie 1</button>
+        <button class="button" type="button" data-zdjecie="2">Zdjęcie 2</button>
+      </div>
+      <div class="save-area"><span class="form-feedback" id="wynik-pokaz" role="status"></span></div>
+    </div>
+  </section>
 </main>
 
 <dialog id="podglad" aria-labelledby="tytul-zdjecia">
@@ -318,6 +329,24 @@ async function pobierz(url, opcje = {}) {
 }
 
 let odswiezanie = false;
+// Pokaz bez kamery (kontrakt 1.4): przycisk wysyła numer zdjęcia, węzeł wizyjny analizuje to zdjęcie.
+document.querySelectorAll("[data-zdjecie]").forEach((przycisk) => {
+  przycisk.addEventListener("click", async () => {
+    const nr = Number(przycisk.dataset.zdjecie);
+    const wynik = znajdz("wynik-pokaz");
+    try {
+      await pobierz("/api/pokaz/zdjecie", {method: "POST", headers: {"Content-Type": "application/json"},
+                                           body: JSON.stringify({nr})});
+      document.querySelectorAll("[data-zdjecie]").forEach((b) => b.classList.toggle("primary", b === przycisk));
+      wynik.textContent = "Kamera A analizuje zdjęcie " + nr + ".";
+      wynik.classList.remove("error");
+    } catch (e) {
+      wynik.textContent = e.message;
+      wynik.classList.add("error");
+    }
+  });
+});
+
 async function odswiez() {
   if (odswiezanie) return;
   odswiezanie = true;

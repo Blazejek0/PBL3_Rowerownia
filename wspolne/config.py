@@ -10,7 +10,7 @@ Zasady:
   na prawdziwej sieci. Do testów na lokalnym brokerze (localhost) nie są potrzebne.
 """
 
-KONTRAKT_WERSJA = "1.3"
+KONTRAKT_WERSJA = "1.4"
 WSTAW = "<wstaw_wlasne>"                 # znacznik wartości do uzupełnienia
 
 # ---------------- Sieć IoT (rowerownia A, lokalnie przy bramie) ----------------
@@ -81,6 +81,7 @@ def t_miejsca(r):             return temat(r, "miejsca")
 def t_alarm(r):               return temat(r, "alarm")
 def t_status(r, id_wezla):    return temat(r, "wezel", id_wezla, "status")
 def t_karty(r="A"):           return temat(r, "konfig", "karty")
+def t_pokaz_zdjecie(r="A"):   return temat(r, "konfig", "zdjecie")   # 1.4: panel wybiera zdjęcie dla YOLO (pokaz bez kamery)
 def t_zdjecie(r, alarm_id):   return temat(r, "kamera", "zdjecie", alarm_id)
 def t_stan(r):                return temat(r, "stan")
 

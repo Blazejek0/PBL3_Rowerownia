@@ -101,9 +101,9 @@ Ekrany podczas pokazu:
 - **Jeśli brak zdjęcia:** kamera offline albo nie widzi alarmu – sam alarm i tak musi być.
 
 ### Scena 5. Miejsca z kamery i ruch (Kacper + Igor)
-- [ ] Bez działającej kamery: YOLO analizuje zdjęcia (`wezly/wizja/zmien_zdjecie.py`, opis na górze pliku).
-      Kacper w drugim terminalu: `python3 zmien_zdjecie.py zdjecia/<zdjecie_4_rowery>.jpg` → kafelek A zmienia
-      liczbę wolnych, potem z powrotem zdjęcie z 6 rowerami.
+- [ ] Bez działającej kamery: wizja chodzi z `--zdjecia <folder z 2 zdjęciami>` (1 = 6 rowerów, 2 = 4 rowery,
+      kolejność alfabetyczna nazw). W panelu, sekcja **„Pokaz: zdjęcie dla kamery A”**: klik „Zdjęcie 2” →
+      po kilku sekundach kafelek A zmienia liczbę wolnych; „Zdjęcie 1” → wraca. (Zapas: `zmien_zdjecie.py`.)
 - [ ] Igor staje / kładzie rękę bliżej niż 1 m od czujnika HC-SR04.
 - **Ma być:** okno 2 (walidator): `OK rowerownia/A/ruch {"wezel":"A-drzwi-01","ruch":true}`; zdarzenie ruchu u Kacpra w bazie.
   Kolejny ruch najwcześniej po 10 s.

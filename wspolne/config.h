@@ -10,7 +10,7 @@
 #pragma once
 #include <stdint.h>
 
-#define KONTRAKT_WERSJA "1.3"
+#define KONTRAKT_WERSJA "1.4"
 
 // ---------------- Sieć IoT ----------------
 #define WIFI_SSID   "PBL3-IoT"

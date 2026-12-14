@@ -121,6 +121,7 @@ class Wizja:
         self.kamera = self.czujnik = None
         self.pliki = []
         self.numer_pliku = 0
+        self.wybrane_zdjecie = None          # 1.4: numer zdjęcia wybrany w panelu (None = po kolei)
         if a.zdjecia:
             self.pliki = sorted(p for p in Path(a.zdjecia).iterdir()
                                 if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png"))
@@ -139,6 +140,8 @@ class Wizja:
             return
         print(f"[{zegar()}] Połączono z {self.a.host}, strefy: {len(self.strefy)}")
         k.subscribe(config.t_alarm("A"), qos=1)
+        if self.pliki:
+            k.subscribe(config.t_pokaz_zdjecie("A"), qos=1)     # pokaz bez kamery: panel wybiera zdjęcie
         self.wyslij_status()
         self.ponow_miejsca.set()
 
@@ -179,6 +182,12 @@ class Wizja:
         print(f"[{zegar()}] ruch")
 
     def wiadomosc(self, k, u, m):
+        if m.topic == config.t_pokaz_zdjecie("A"):
+            nr = (wczytaj_json(m.payload) or {}).get("nr")
+            if isinstance(nr, int) and 1 <= nr <= len(self.pliki):
+                self.wybrane_zdjecie = nr - 1
+                print(f"[{zegar()}] Panel wybrał zdjęcie {nr}: {self.pliki[nr - 1].name}")
+            return
         if m.topic != config.t_alarm("A") or m.retain:
             return
         d = wczytaj_json(m.payload) or {}
@@ -233,7 +242,10 @@ class Wizja:
     def pobierz_klatke(self):
         if self.pliki:
             # Zmieniamy zdjęcie po przekazaniu go do detekcji dwa razy.
-            plik = self.pliki[(self.numer_pliku // 2) % len(self.pliki)]
+            if self.wybrane_zdjecie is not None:          # wybrane w panelu (kontrakt 1.4)
+                plik = self.pliki[self.wybrane_zdjecie]
+            else:
+                plik = self.pliki[(self.numer_pliku // 2) % len(self.pliki)]
             klatka = self.cv2.imdecode(self._bajty_obrazu(plik), self.cv2.IMREAD_COLOR)
             if klatka is None:
                 raise ValueError(f"nie można odczytać zdjęcia {plik}")

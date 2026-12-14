@@ -1,5 +1,7 @@
-# KONTRAKT - etap 2, wersja 1.3
+# KONTRAKT - etap 2, wersja 1.4
 
+> **Zmiany w 1.4 (14.12.2026):** pokaz bez kamery. Panel operatora publikuje `rowerownia/A/konfig/zdjecie` `{"czas":…,"nr":2}` (QoS 1, retained, serwer → most → brama → `A-wizja-01`). Węzeł wizyjny uruchomiony z `--zdjecia <folder>` analizuje wtedy zdjęcie nr 2 (kolejność nazw plików w folderze), zamiast przełączać zdjęcia po kolei. Most już przepuszcza `konfig/#` do bramy.
+>
 > **Zmiany w 1.3 (13.12.2026):** czujnik ruchu może być podłączony do węzła drzwiowego `A-drzwi-01` (w prototypie ultradźwiękowy HC-SR04: ktoś bliżej niż 1 m = ruch) - wtedy on publikuje `rowerownia/A/ruch` (pole `czas` w `ruch` jest opcjonalne, bo ESP nie zna godziny; serwer bierze czas odbioru). Nowe stałe w `config.h`: `T_A_RUCH`, `RUCH_MIN_ODSTEP_MS`. Buzzer w węźle A działa lokalnie i nie zmienia kontraktu.
 >
 > **Zmiany w 1.2 (8.12.2026):** nowy typ alarmu `drzwi_otwarte_dlugo` (F2 z etapu 1) i stała `DRZWI_OTWARTE_MAX_S` w `config.py`.
