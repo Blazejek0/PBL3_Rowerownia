@@ -42,6 +42,7 @@ Ekrany podczas pokazu:
 - [ ] Węzeł A: **buzzer** (moduł low-trigger) S → GPIO 7, VCC → 3V3, GND; **HC-SR04** VCC → 5 V, GND,
       Trig → GPIO 14, Echo → **dzielnik 1 kΩ / 2 kΩ** → GPIO 15 (kontrakt 1.3).
 - [ ] **Na pokaz** w `main.c` węzła A: `BUZZER_DRZWI_ALARM 1` (pisk przy drzwiach otwartych > 60 s) – na testach jest 0.
+- [ ] B nie ma kamery: przed pokazem na bramie jedna komenda z mapą miejsc B (sekcja „Miejsca B na pokaz” na końcu).
 - [ ] Kacper uruchamia wizję z `--ruch brak` (ruch daje teraz HC-SR04 w węźle A – jedno źródło).
 
 ### 0.4 Kolejność włączania (do zapamiętania na prezentację)
@@ -100,6 +101,9 @@ Ekrany podczas pokazu:
 - **Jeśli brak zdjęcia:** kamera offline albo nie widzi alarmu – sam alarm i tak musi być.
 
 ### Scena 5. Miejsca z kamery i ruch (Kacper + Igor)
+- [ ] Bez działającej kamery: YOLO analizuje zdjęcia (`wezly/wizja/zmien_zdjecie.py`, opis na górze pliku).
+      Kacper w drugim terminalu: `python3 zmien_zdjecie.py zdjecia/<zdjecie_4_rowery>.jpg` → kafelek A zmienia
+      liczbę wolnych, potem z powrotem zdjęcie z 6 rowerami.
 - [ ] Igor staje / kładzie rękę bliżej niż 1 m od czujnika HC-SR04.
 - **Ma być:** okno 2 (walidator): `OK rowerownia/A/ruch {"wezel":"A-drzwi-01","ruch":true}`; zdarzenie ruchu u Kacpra w bazie.
   Kolejny ruch najwcześniej po 10 s.
@@ -148,3 +152,16 @@ Ekrany podczas pokazu:
 - [ ] Screeny/nagranie każdej sceny (plan B na prezentację).
 - [ ] Co nie zadziałało → wpis do `TEST_INTEGRACJI.md` i poprawka przed prezentacją.
 - [ ] Zostało: autostart bramy (żeby punkt 0.4.1 robił się sam).
+
+---
+
+## Miejsca B na pokaz
+
+Rowerownia B nie ma kamery ani czujników miejsc. Żeby kafelek B i strona rezerwacji pokazywały miejsca,
+na bramie (okno komend tmux) publikujemy raz zapamiętaną (retained) mapę – brama i serwer przyjmują ją
+jak każdą inną, przez most trafia do panelu. Zmienić: ta sama komenda z inną listą `zajete` i `wolne`.
+
+```
+mosquitto_pub -h localhost -q 1 -r -t rowerownia/B/miejsca -m "{\"wezel\":\"B-wezel-01\",\"czas\":$(date +%s),\"liczba\":6,\"zajete\":[1,0,1,0,0,0],\"wolne\":4}"
+```
+W sprawozdaniu: miejsca B są symulowane (w prototypie tylko A ma kamerę, C ma czujniki przez LoRa).
